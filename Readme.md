@@ -2,7 +2,9 @@
 
 A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can use ATEM Software Control without the hardware. Pick from 15 real switcher models, upload stills to the media pool, and change multiview settings; the simulator answers the way the switcher would and shows you what it received.
 
-![The simulator window, acting as an ATEM Mini Extreme ISO G2](screenshot.png)
+![ATEM Software Control connected to the simulator, acting as an ATEM Mini Extreme ISO G2](Screenshots/software-control-switcher.png)
+
+![The simulator window, acting as an ATEM Mini Extreme ISO G2](Screenshots/simulator-window.png)
 
 ## Features
 
@@ -75,11 +77,15 @@ Upload a still from ATEM Software Control's Media page. When the transfer finish
 
 Stills are decoded as 10-bit BT.709 studio-range YUV, the format ATEM uses.
 
+![ATEM Software Control's Media page with a still uploaded to slot 1, which is also the still on media player 1](Screenshots/software-control-media.png)
+
 ATEM Software Control downloads each still, and the middle frame of each clip, to draw the Media page thumbnails. An uploaded still comes back exactly as it was sent. The recordings list stills and clips by name only, without image data, so those thumbnails are plain colour placeholders.
 
 ## Multiview
 
 Change multiview settings in ATEM Software Control. The simulator applies each change and sends the new state to every connected controller, as a real switcher does. The **Multiview** section of the simulator window shows each multiview's layout, whether program and preview are swapped, and the source in each window.
+
+![The multiview window, with the uploaded still on Media Player 1](Screenshots/multiview-window.png)
 
 Click **Open Multiview** to see a multiview as the switcher's multiview output would show it, in a window of its own: the configured layout, each window's label, and red and green tally borders, all following ATEM Software Control's settings. Inputs show moving test pictures named after the input; program and preview follow cuts, transitions (a wipe sweeps, other styles mix) and fade to black; aux and clean feed windows show what's routed to them; media players show the still they're set to if it was uploaded to the simulator; colour generators, colour bars and black look as they should. Upstream keys on air are drawn on program (and on preview when the next transition will take them on): a DVE key in its box, a pattern key through an ellipse, a chroma key with its key colour removed, and luma keys as keyed fills. Downstream keys are drawn on program, fading with their transition, but not on clean feeds. A keyed fill that's a media player with a still uploaded to the simulator shows through the still's own transparency; test pictures have no key signal, so other keyed fills show as a lower-third band. SuperSource shows its boxes over (or under) its art. A DVE key's border and masked edges are drawn, as are SuperSource boxes' border and crop, and a mask limits where a luma, chroma, pattern or downstream key shows. A chroma key follows its hue or sampled colour, foreground, background, key edge, spill, flare and colour adjustments; while ATEM Software Control's sample box is on, preview shows the fill with the box, and the key colour is taken from under it. To try it, put a camera, video file or still of a green screen on the key's fill. Sources keyed on air get a red tally. Other sources (recording status …) show a panel with their name.
 
@@ -119,7 +125,7 @@ Drives the simulator over UDP with Swift-Atem's controller and checks:
 - multiview windows are placed as the switcher places them, for 10- and 16-window models;
 - a still capture fills the first free slot and can be cleared, and camera control parameters can be set and adjusted;
 - a 3-frame clip uploads frame by frame, is named, and its frames download again;
-- a controller that connects afterwards gets the changed state, including the renamed macro.
+- a controller that connects afterwards gets the changed state, including the renamed macro and 600 camera parameters (more separate messages than one packet each could carry, which once got new controllers of a Constellation 8K dropped).
 
 Quit the app first, because both use UDP port 9910, and quit ATEM Software Control too: it connects to the check's switcher and locks the media pool, which makes the upload check fail.
 
