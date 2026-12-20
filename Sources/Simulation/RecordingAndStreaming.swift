@@ -80,6 +80,14 @@ final class RecordingAndStreaming {
 	}
 
 	private func simulateRecording() {
+		// ATEM Software Control disables REC while the filename has characters a file name can't (the Mini Extreme ISO
+		// recording's is "File 00:06:11"), so those become "-".
+		if let settings = state["RMSu"], settings.count >= 128 {
+			let forbidden = Set("/\\:*?\"<>|".utf8)
+			state.update("RMSu", index: [], length: settings.count) {
+				for i in 0 ..< 128 where forbidden.contains($0[i]) { $0[i] = UInt8(ascii: "-") }
+			}
+		}
 		// A disk to record to, for models recorded without one.
 		if state.all("RTMD").isEmpty, state["RMSu"].map({ $0.count >= 136 }) == true {
 			state.update("RTMD", index: [0], length: 76) {
