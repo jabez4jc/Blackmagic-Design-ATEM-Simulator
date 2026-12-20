@@ -35,7 +35,23 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 - Swift 5.9 or later. The Xcode Command Line Tools are enough (`xcode-select --install`).
 - ATEM Software Control. The bundled models were checked with version 11.0.2.
 
+## Download
+
+Download `ATEM-Simulator-1.0.0.zip` from the [Releases](https://github.com/jabez4jc/Atem-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
+
+The app isn't signed with an Apple Developer ID or notarized (that takes a paid Apple Developer Program membership), so macOS blocks the first launch with "Apple could not verify ATEM Simulator is free of malware". To open it anyway, once:
+
+- **macOS 15 or later**: try to open it, then go to System Settings › Privacy & Security, scroll down to Security and click **Open Anyway**.
+- **macOS 13 and 14**: Control-click the app, choose **Open**, then click **Open**.
+- **Or in Terminal**: `xattr -dr com.apple.quarantine "/Applications/ATEM Simulator.app"`
+
+macOS then asks to let it find devices on your local network, which is how controllers on other Macs reach it, and for camera access the first time an input shows a camera.
+
+To build the app yourself, run `Scripts/make-app.sh`. It writes `dist/ATEM Simulator.app` and a zip of it, using only the Command Line Tools. `Scripts/make-icon.swift` draws the icon.
+
 ## Getting started
+
+To run it from source instead:
 
 ```sh
 swift run -c release

@@ -22,8 +22,12 @@ public struct SwitcherModel: Identifiable, Hashable {
 	public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 	public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
+	/// The recordings' resource bundle. An app bundle keeps it in Contents/Resources, where SwiftPM's own `Bundle.module`
+	/// doesn't look (it checks beside the app, then a path in the build folder), so look there first.
+	private static let resources = Bundle.main.url(forResource: "AtemSimulator_Simulation", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? Bundle.module
+
 	public static let all: [SwitcherModel] = {
-		let urls = Bundle.module.urls(forResourcesWithExtension: "data", subdirectory: "Recordings") ?? []
+		let urls = resources.urls(forResourcesWithExtension: "data", subdirectory: "Recordings") ?? []
 		return urls.compactMap { try? SwitcherModel(recording: $0) }.sorted { $0.name < $1.name }
 	}()
 
