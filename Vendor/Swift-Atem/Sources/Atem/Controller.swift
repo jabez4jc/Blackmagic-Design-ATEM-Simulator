@@ -245,6 +245,20 @@ public class Controller {
 		send(message: Do.RequestLockPosition(store: clip + 1, index: frame, type: 1))
 	}
 
+	/// Uploads a macro's bytes, as ATEM Software Control does: into store 0xffff, at the macro's index, in mode 768.
+	public func uploadMacro(index: UInt16, data: Data, name: String, description: String = "") {
+		_ = uploadManager.createTransfer(
+			store: 0xffff,
+			frameNumber: index,
+			data: data,
+			uncompressedSize: UInt32(data.count),
+			mode: .writeMacro,
+			name: name,
+			description: description
+		)
+		send(message: Do.RequestLockPosition(store: 0xffff, index: index, type: 1))
+	}
+
 	/// Change a ``VideoSource``s names and corresponding label image.
 	///
 	/// Some ATEM devices cannot render label images on their own and thus require the controller to render the label images. If the ATEM supports it, it will use the image provided by `labelImage` as an overlay to construct its multiview.

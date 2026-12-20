@@ -119,7 +119,8 @@ extension Message.Do {
 			store       = UInt16(from: bytes[relative: Positions.store])
 			frameNumber = UInt16(from: bytes[relative: Positions.frameNumber])
 			size        = UInt32(from: bytes[relative: Positions.size])
-			mode = Mode(rawValue: UInt16(from: bytes[relative: Positions.mode]))!
+			guard let mode = Mode(rawValue: UInt16(from: bytes[relative: Positions.mode])) else { throw Message.Error.serialising }
+			self.mode = mode
 		}
 
 		public init(transferID: UInt16, store: UInt16, frameNumber: UInt16, size: UInt32, mode: Mode) {
@@ -149,6 +150,8 @@ extension Message.Do {
 			case write2 = 256
 			case clear2 = 512
 			case writeInputLabel = 513
+			/// A macro, to store 0xffff.
+			case writeMacro = 768
 		}
 
 		enum Positions {

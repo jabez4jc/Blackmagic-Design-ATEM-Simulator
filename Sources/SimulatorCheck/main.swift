@@ -105,9 +105,9 @@ let downloader = try Controller(forSwitcherAt: "127.0.0.1") { switcher in
 	switcher.when { (_: Did.FinishDataTransfer) in downloaded.signal() }
 }
 Thread.sleep(forTimeInterval: 2) // connect and receive the initial state
-func downloadFrame(store: UInt8, slot: UInt8) -> Data {
+func downloadFrame(store: UInt16, slot: UInt16) -> Data {
 	download = Data()
-	downloader.send(message: Raw<Titles.FTSU>([0x12, store, 0, store, 0, 0, 0, slot, 0, 0, 0, 0]))
+	downloader.send(message: Raw<Titles.FTSU>([0x12, UInt8(store & 0xff), UInt8(store >> 8), UInt8(store & 0xff), 0, 0, UInt8(slot >> 8), UInt8(slot & 0xff), 0, 0, 0, 0]))
 	wait(downloaded, 30, "no FTDC for download of store \(store) slot \(slot) after \(download.count) bytes")
 	return download
 }
@@ -253,6 +253,13 @@ watcher.wait(5, "macro 8 was never renamed") { watcher.messages("MPrp").last.map
 let macroLatecomer = try Watcher()
 macroLatecomer.wait(10, "a new controller didn't get the renamed macro 8") { macroLatecomer.messages("MPrp").contains { macro($0) == (7, true, "Renamed") } }
 
+// Macro files, as ATEM Software Control restores them: uploaded into store 0xffff, announced, and downloaded as they came.
+let macroFile = Data((0 ..< 300).map { UInt8($0 % 251) })
+controller.uploadMacro(index: 9, data: macroFile, name: "Uploaded macro", description: "From a file")
+watcher.wait(10, "uploaded macro 10 was never announced") { watcher.messages("MPrp").last.map { macro($0) == (9, true, "Uploaded macro") } ?? false }
+check(downloadFrame(store: 0xffff, slot: 9) == macroFile, "downloaded macro 10 isn't the uploaded one")
+check(downloadFrame(store: 0xffff, slot: 7).isEmpty, "macro 8, recorded here, downloads as bytes")
+
 // Recording and streaming (this model records and streams): start, count up, stop.
 func status(_ title: String) -> UInt16 { watcher.messages(title).last.map { UInt16($0[0]) << 8 | UInt16($0[1]) } ?? 0 }
 func seconds(_ title: String) -> Int { watcher.messages(title).last.map { Int($0[0]) * 3600 + Int($0[1]) * 60 + Int($0[2]) } ?? -1 }
@@ -339,5 +346,5 @@ watcher.wait(5, "media player 1 never looped the clip") {
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
 exit(0)

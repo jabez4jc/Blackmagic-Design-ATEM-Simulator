@@ -46,7 +46,7 @@ public func simulateSwitcher(
 	simulateSettings(controllers, state: state, onChange: changed)
 	simulateMultiview(controllers, state: state, onChange: changed)
 	_ = Transitions(controllers, state: state, frameRate: model.frameRate, onChange: changed)
-	_ = Macros(controllers, state: state, frameRate: model.frameRate, onChange: changed)
+	let macros = Macros(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	_ = RecordingAndStreaming(controllers, state: state, onChange: changed)
 	_ = AudioMeters(controllers, state: state)
 	simulateCameraControl(controllers, state: state, onChange: changed)
@@ -61,7 +61,7 @@ public func simulateSwitcher(
 		if locking { connection.send(Did.ObtainLock(store: request.store)) }
 		controllers.send(Did.ChangeLock(store: request.store, isLocked: locking))
 	}
-	let uploads = StillUploads(state: state, onStill: onStill, frameSize: model.frameSize)
+	let uploads = StillUploads(state: state, onStill: onStill, frameSize: model.frameSize, macros: macros)
 	controllers.when { (start: Do.StartDataTransfer, connection) in
 		uploads.start(start, from: connection)
 	}
@@ -198,14 +198,14 @@ extension Array {
 	func repeated(_ count: Int) -> [Element] { Array([[Element]](repeating: self, count: count).joined()) }
 }
 
-/// Still uploads and downloads. Only touched from the switcher's event loop.
+/// Still, clip and macro uploads and downloads. Only touched from the switcher's event loop.
 final class StillUploads {
 	static let chunkSize: UInt16 = 1396
 	static let chunksPerRequest: UInt16 = 20
 
 	struct Upload {
 		let start: Do.StartDataTransfer
-		var name = ""
+		var name = "", description = ""
 		var hash = [UInt8](repeating: 0, count: 16)
 		var data = Data()
 		/// What the received run-length encoded bytes expand to. The upload is done when this reaches `start.size`.
@@ -214,10 +214,12 @@ final class StillUploads {
 		var chunksPending = StillUploads.chunksPerRequest
 		/// A clip's audio: raw, not run-length encoded.
 		var isAudio: Bool { start.store != 0 && start.mode == .write2 }
+		/// A macro, into store 0xffff: raw too.
+		var isMacro: Bool { start.store == StillUploads.macroStore }
 
 		mutating func append(_ body: [UInt8]) {
 			data.append(contentsOf: body)
-			if isAudio { return decodedSize = data.count }
+			if isAudio || isMacro { return decodedSize = data.count }
 			var offset = scannedBytes, size = decodedSize
 			data.withUnsafeBytes { buffer in
 				while offset + 8 <= buffer.count {
@@ -244,22 +246,32 @@ final class StillUploads {
 	private var downloads = [UInt16: (chunks: ArraySlice<[UInt8]>, unacknowledged: Int)]()
 	private let onStill: (Still) -> Void
 	private let frameSize: (width: Int, height: Int)
+	private let macros: Macros
 
 	private let state: SwitcherState
 
-	init(state: SwitcherState, onStill: @escaping (Still) -> Void, frameSize: (width: Int, height: Int)) {
-		(self.state, self.onStill, self.frameSize) = (state, onStill, frameSize)
+	/// Macros upload to and download from this store, by macro index.
+	static let macroStore: UInt16 = 0xffff
+
+	init(state: SwitcherState, onStill: @escaping (Still) -> Void, frameSize: (width: Int, height: Int), macros: Macros) {
+		(self.state, self.onStill, self.frameSize, self.macros) = (state, onStill, frameSize, macros)
 	}
 
 	func start(_ start: Do.StartDataTransfer, from connection: ConnectionState) {
-		// Store 0 is stills; store n is clip n - 1, with frames written in mode 1 and its audio in mode 256.
-		guard start.mode == .write || start.mode == .write2, start.store == 0 || state["MPCS", UInt64(start.store - 1)] != nil else { return }
+		// Store 0 is stills; store n is clip n - 1, with frames written in mode 1 and its audio in mode 256; store 0xffff
+		// is macros, written in mode 768.
+		if start.store == Self.macroStore {
+			guard start.mode == .writeMacro else { return }
+		} else {
+			guard start.mode == .write || start.mode == .write2, start.store == 0 || state["MPCS", UInt64(start.store - 1)] != nil else { return }
+		}
 		uploads[start.transferID] = Upload(start: start)
 		requestChunks(start.transferID, from: connection)
 	}
 
 	func describe(_ file: Do.SetFileDescription) {
 		uploads[file.transferID]?.name = file.name
+		uploads[file.transferID]?.description = file.description
 		uploads[file.transferID]?.hash = Array(file.hash)
 	}
 
@@ -280,6 +292,9 @@ final class StillUploads {
 		uploads[chunk.transferID] = nil
 		connection.send(Did.FinishDataTransfer(id: chunk.transferID))
 		guard !upload.isAudio else { return } // ponytail: clip audio is accepted and dropped; nothing plays sound
+		guard !upload.isMacro else {
+			return macros.uploaded(upload.start.frameNumber, name: upload.name, description: upload.description, bytes: [UInt8](upload.data))
+		}
 		stored[Key(store: upload.start.store, slot: upload.start.frameNumber)] = upload.data
 		guard upload.start.store == 0 else { return receivedClipFrame(upload, broadcastTo: controllers) }
 		// Kept in the state too, so controllers that connect later see the still.
@@ -347,8 +362,11 @@ final class StillUploads {
 		let slot = UInt16(request[6]) << 8 | UInt16(request[7])
 		// Store 0 is the stills; store n is clip n's frames, which are never uploaded here, so they always get a placeholder.
 		// (Answering "not found" instead makes ATEM Software Control retry without end.)
+		// Store 0xffff is macros: the bytes of one uploaded here, or none for others (their steps aren't in Blackmagic's format).
 		let uploaded = stored[Key(store: store, slot: slot)]
-		let data = [UInt8](uploaded ?? Self.placeholder(colour: Int(store) + Int(slot), pixels: frameSize.width * frameSize.height))
+		let data = store == Self.macroStore ? macros.file(slot)
+			: [UInt8](uploaded ?? Self.placeholder(colour: Int(store) + Int(slot), pixels: frameSize.width * frameSize.height))
+		guard !data.isEmpty else { return connection.send(Did.FinishDataTransfer(id: id)) }
 		downloads[id] = (stride(from: 0, to: data.count, by: Self.downloadChunkSize)
 			.map { Array(data[$0 ..< min($0 + Self.downloadChunkSize, data.count)]) }[...], 0)
 		for _ in 0 ..< Self.downloadWindow { sendNextChunk(id, to: connection) }

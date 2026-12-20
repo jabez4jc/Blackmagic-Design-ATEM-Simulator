@@ -4,7 +4,9 @@ import NIOPosix
 
 /// Macro recording and playback. A macro recorded here is the commands controllers sent while it recorded, with timed
 /// pauses and user waits; running it feeds those commands back in as if a controller had sent them. Macros that came
-/// with the model's recording have names but no steps, so running one only shows it running for a frame.
+/// with the model's recording have names but no steps, so running one only shows it running for a frame. A macro uploaded
+/// as a file (by ATEM Software Control restoring a switcher's settings) is kept as it came, to download again, but its
+/// steps are in Blackmagic's own format, which isn't read here, so running it is the same.
 /// Byte layouts follow Sofie atem-connection (`src/commands/Macro`). Only touched from the switcher's event loop.
 final class Macros {
 	enum Step { case command(String, [UInt8]), pause(frames: Int), userWait }
@@ -17,6 +19,8 @@ final class Macros {
 	private let frame: TimeAmount
 	private let onChange: () -> Void
 	private var steps = [UInt16: [Step]]()
+	/// Uploaded macros, as they came.
+	private var files = [UInt16: [UInt8]]()
 	private var recorder: (index: UInt16, name: [UInt8], description: [UInt8], steps: [Step])?
 	private var player: (index: UInt16, next: Int, waiting: Bool, context: ConnectionState)?
 	private var resume: Scheduled<Void>?
@@ -107,8 +111,22 @@ final class Macros {
 	private func delete(_ index: UInt16) {
 		guard index < count, player?.index != index, recorder?.index != index else { return }
 		steps[index] = nil
+		files[index] = nil
 		setProperties(index, used: false, name: [], description: [])
 	}
+
+	// MARK: Files
+
+	/// Keeps an uploaded macro and announces it, unless that macro is running or recording.
+	func uploaded(_ index: UInt16, name: String, description: String, bytes: [UInt8]) {
+		guard index < count, player?.index != index, recorder?.index != index else { return }
+		(steps[index], files[index]) = ([], bytes)
+		setProperties(index, used: true, name: Array(name.utf8), description: Array(description.utf8))
+		onChange()
+	}
+
+	/// An uploaded macro's bytes. Empty for macros recorded here or that came with the model's recording.
+	func file(_ index: UInt16) -> [UInt8] { files[index] ?? [] }
 
 	// MARK: Recording
 
@@ -121,6 +139,7 @@ final class Macros {
 		guard let recorder else { return }
 		self.recorder = nil
 		steps[recorder.index] = recorder.steps
+		files[recorder.index] = nil
 		setProperties(recorder.index, used: true, name: recorder.name, description: recorder.description)
 		recordingStatus(recorder.index, recording: false)
 	}
