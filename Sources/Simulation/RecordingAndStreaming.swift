@@ -89,7 +89,8 @@ final class RecordingAndStreaming {
 			}
 			state.update("RMSu", index: [], length: 140) { $0.write(0, at: Slot(128, 4)) }
 			state.update("RTMS", index: [], length: 8) {
-				$0.write(UInt64(Self.noError), at: Slot(0, 2))
+				// Bytes 2-3 are 0x0800 in recordings made without a disk; ATEM Software Control shows no drive in its status bar.
+				$0.write(UInt64(Self.noError) << 16, at: Slot(0, 4))
 				$0.write(Self.simulatedDiskSeconds, at: Slot(4, 4))
 			}
 		}

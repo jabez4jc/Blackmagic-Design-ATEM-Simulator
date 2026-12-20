@@ -178,6 +178,16 @@ watcher.wait(5, "preview never became \(preview)") { source(watcher.latest("PrvI
 // Cut swaps program and preview.
 watcher.send(Watcher.DCut.self, [0, 0, 0, 0])
 watcher.wait(5, "cut: program \(source(watcher.latest("PrgI"))), wanted \(preview)") { source(watcher.latest("PrgI")) == preview && source(watcher.latest("PrvI")) == program }
+// Tally follows: TlIn has a byte per input, TlSr a source and a byte per source; bit 0 program, bit 1 preview.
+func tally(_ source: UInt16) -> (input: UInt8?, source: UInt8?) {
+	let inputs = watcher.latest("TlIn"), sources = watcher.latest("TlSr")
+	let input = inputs.flatMap { Int(source) + 1 < $0.count ? $0[Int(source) + 1] : nil }
+	let bySource = sources.flatMap { data in stride(from: 2, to: data.count - 2, by: 3).first { UInt16(data[$0]) << 8 | UInt16(data[$0 + 1]) == source }.map { data[$0 + 2] } }
+	return (input, bySource)
+}
+watcher.wait(5, "tally after the cut (TlIn \(watcher.latest("TlIn").map { $0.map { String(format: "%02x", $0) }.joined() } ?? "-")): \(preview) is \(tally(preview)), \(program) is \(tally(program))") {
+	tally(preview) == (1, 1) && tally(program) == (2, 2)
+}
 
 // Auto runs 10 frames of TrPs, then swaps back.
 let positionsBefore = watcher.messages("TrPs").count
@@ -329,5 +339,5 @@ watcher.wait(5, "media player 1 never looped the clip") {
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
 exit(0)

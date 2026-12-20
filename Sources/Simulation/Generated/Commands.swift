@@ -327,6 +327,7 @@ extension SwitcherState {
 		"TStP": [0x00000000: [Slot(0, 1)]],
 		"TWpP": [0x00000000: [Slot(0, 1)]],
 		"Time": [0x00000000: []],
+		"TlIn": [0x00000000: []],
 		"TlSr": [0x00000000: []],
 		"TrPr": [0x00000000: [Slot(0, 1)]],
 		"TrPs": [0x00000000: [Slot(0, 1)]],

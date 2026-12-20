@@ -28,6 +28,8 @@ final class Watcher {
 	enum CCdP: Title { static let title = Message.Title(string: "CCdP") }
 	enum MPCS: Title { static let title = Message.Title(string: "MPCS") }
 	enum RCPS: Title { static let title = Message.Title(string: "RCPS") }
+	enum TlIn: Title { static let title = Message.Title(string: "TlIn") }
+	enum TlSr: Title { static let title = Message.Title(string: "TlSr") }
 	// Commands the checks send.
 	enum CTMx: Title { static let title = Message.Title(string: "CTMx") }
 	enum CTTp: Title { static let title = Message.Title(string: "CTTp") }
@@ -58,7 +60,7 @@ final class Watcher {
 
 	init() throws {
 		controller = try Controller(forSwitcherAt: "127.0.0.1") { [self] switcher in
-			record(PrgI.self, switcher); record(PrvI.self, switcher); record(TrPs.self, switcher); record(TrSS.self, switcher)
+			record(PrgI.self, switcher); record(PrvI.self, switcher); record(TlIn.self, switcher); record(TlSr.self, switcher); record(TrPs.self, switcher); record(TrSS.self, switcher)
 			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(InPr.self, switcher)
 			record(MPrp.self, switcher); record(MRPr.self, switcher); record(MRcS.self, switcher)
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)

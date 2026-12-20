@@ -32,6 +32,7 @@ HAND_WRITTEN = {"FTDa", "LOCK", "CMvP", "CMvI", "CMvO", "SaMw", "StMw", "VuMo", 
 INDEX = {title: [(0, 1), (1, 1)] for title in ("MvIn", "MvOv", "VuMC", "SaMw", "StMw", "SSBP", "SSSB")}
 INDEX["LKST"] = [(0, 2)]
 INDEX["STAB"] = []  # symmetric: both bitrates are properties, not an index
+INDEX["TlIn"] = []  # tally by input: not in atem-connection, which reads only TlSr
 # Commands whose fields also appear in another state message of the same folder.
 TARGETS = {"CKMs": "KeBP"}
 READ_INDEX = re.compile(r"const (\w+) = rawCommand\.read(?:U?[Ii]nt|Uint|BigInt|BigUInt)(8|16|32|64)(?:BE)?\((\d+)\)")
@@ -106,6 +107,9 @@ def main(root):
     for p in paths:
         for c, s in states[p]:
             indexes.setdefault(c["title"], {})[c["version"]] = INDEX.get(c["title"], [(o, n) for _, o, n in s["index"]])
+    # State messages atem-connection doesn't parse, from every protocol version.
+    for title in ("TlIn",):
+        indexes.setdefault(title, {0: INDEX[title]})
     # Each layout of a message applies from its minimum protocol version until the next layout's.
     versions = {}
     for p in paths:

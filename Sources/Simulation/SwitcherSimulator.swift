@@ -38,7 +38,9 @@ public func simulateSwitcher(
 		if mediaPlayers == nil, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
 			mediaPlayers = simulateMediaPlayers(controllers, state: state, frameRate: model.frameRate, on: loop, onChange: changed)
 		}
-		onPicture(SwitcherPicture.of(state))
+		let picture = SwitcherPicture.of(state)
+		updateTally(controllers, state: state, picture: picture)
+		onPicture(picture)
 	}
 	changed()
 	simulateSettings(controllers, state: state, onChange: changed)
@@ -122,6 +124,43 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 			$0[1] = 1
 			$0.replaceSubrange(2 ..< 68, with: data[2 ..< 68])
 		})
+	}
+}
+
+/// Tally from M/E 1, as a switcher's tally output gives it. Program: its program source, preview too during a transition,
+/// keys and downstream keys on air. Preview: its preview source and the keys on preview after the next transition.
+/// SuperSource brings its art and boxes. TlIn: count, then per input bit 0 program, bit 1 preview. TlSr: count, then source
+/// (UInt16) and the same bits per source. Sent only when they change.
+func updateTally(_ controllers: SwitcherConnections, state: SwitcherState, picture: SwitcherPicture) {
+	var program = Set<UInt16>(), preview = Set<UInt16>()
+	if let source = picture.program[0] { program.insert(source) }
+	if let source = picture.preview[0] {
+		preview.insert(source)
+		if picture.transitions[0] != nil { program.insert(source) }
+	}
+	for (n, key) in (picture.keys[0] ?? []).enumerated() {
+		if key.onAir { program.insert(key.fill) }
+		if key.onAir != ((picture.nextKeys[0] ?? 0) >> n & 1 != 0) { preview.insert(key.fill) }
+	}
+	for key in picture.downstreamKeys where key.amount > 0 { program.insert(key.fill) }
+	let withSuperSource = { (sources: Set<UInt16>) -> Set<UInt16> in
+		guard sources.contains(6000), let superSource = picture.superSources[0] else { return sources }
+		return sources.union([superSource.art] + superSource.boxes.map(\.source))
+	}
+	(program, preview) = (withSuperSource(program), withSuperSource(preview))
+	let flags = { (source: UInt16) -> UInt8 in (program.contains(source) ? 1 : 0) | (preview.contains(source) ? 2 : 0) }
+
+	if let inputs = state["TlIn"], inputs.count >= 2 {
+		let count = Int(inputs.integer(at: Slot(0, 2)))
+		var data = inputs
+		for i in 0 ..< min(count, data.count - 2) { data[2 + i] = flags(UInt16(i + 1)) }
+		if data != inputs { controllers.send(title: "TlIn", data: state.update("TlIn", index: [], length: data.count) { $0 = data }) }
+	}
+	if let sources = state["TlSr"], sources.count >= 2 {
+		let count = Int(sources.integer(at: Slot(0, 2)))
+		var data = sources
+		for i in 0 ..< count where 4 + i * 3 < data.count { data[4 + i * 3] = flags(UInt16(data.integer(at: Slot(2 + i * 3, 2)))) }
+		if data != sources { controllers.send(title: "TlSr", data: state.update("TlSr", index: [], length: data.count) { $0 = data }) }
 	}
 }
 
