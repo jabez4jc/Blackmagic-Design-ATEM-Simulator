@@ -17,7 +17,7 @@ struct AtemSimulatorApp: App {
 				}
 				Toggle("Simulator", isOn: Binding(get: { model.isOn }, set: model.setPower))
 					.toggleStyle(.switch)
-				Text(model.isOn ? "Listening on UDP 9910. Connect ATEM Software Control to 127.0.0.1" : "Stopped")
+				Text(model.isOn ? "Listening on UDP 9910 and advertised on the local network. Connect ATEM Software Control to 127.0.0.1 or pick it from the switchers on the network." : "Stopped")
 					.font(.caption)
 					.foregroundStyle(.secondary)
 				if let error = model.error {
@@ -114,6 +114,14 @@ final class SimulatorModel: ObservableObject {
 	@Published private(set) var switcherModel = SwitcherModel.all.first { $0.name == UserDefaults.standard.string(forKey: "model") }
 		?? SwitcherModel.all.first { $0.name == SwitcherModel.defaultName }!
 	private var switcher: Switcher?
+	private var advertisement: Advertisement?
+	/// Random per install, so each model gets a stable `unique id` that differs from other copies of the simulator.
+	private let installID: String = {
+		if let id = UserDefaults.standard.string(forKey: "installID") { return id }
+		let id = UUID().uuidString
+		UserDefaults.standard.set(id, forKey: "installID")
+		return id
+	}()
 
 	/// Restarts the simulator so controllers reconnect and receive the new model's initial state.
 	func select(_ model: SwitcherModel) {
@@ -143,16 +151,23 @@ final class SimulatorModel: ObservableObject {
 			}
 			self.switcher = switcher
 			isOn = true
+			do {
+				advertisement = try Advertisement(model: model, uniqueID: Advertisement.uniqueID(install: installID, model: model))
+			} catch {
+				self.error = "\(error)" // the simulator still works by IP address
+			}
 			switcher.channel.whenFailure { error in
 				Task { @MainActor in
 					self.error = "\(error)"
 					self.switcher = nil
+					self.advertisement = nil
 					self.isOn = false
 				}
 			}
 		} else {
 			switcher?.channel.whenSuccess { $0.close(promise: nil) }
 			switcher = nil
+			advertisement = nil
 			isOn = false
 		}
 	}
