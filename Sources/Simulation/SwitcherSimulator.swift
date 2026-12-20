@@ -1,5 +1,6 @@
 import Atem
 import Foundation
+import NIOPosix
 
 /// A still that a controller uploaded into the media pool, decoded to 8-bit RGBA (R, G, B, A byte order).
 public struct Still {
@@ -8,6 +9,8 @@ public struct Still {
 	public let width: Int
 	public let height: Int
 	public let rgba: Data
+	/// The slot was cleared: the still is gone.
+	public var isCleared: Bool { width == 0 }
 }
 
 /// Answers ATEM Software Control the way the chosen switcher model would: settings commands change the switcher state
@@ -17,7 +20,8 @@ public func simulateSwitcher(
 	_ controllers: SwitcherConnections,
 	model: SwitcherModel,
 	onStill: @escaping (Still) -> Void,
-	onPicture: @escaping (SwitcherPicture) -> Void = { _ in }
+	onPicture: @escaping (SwitcherPicture) -> Void = { _ in },
+	captureProgram: ((_ done: @escaping (_ rgba: Data) -> Void) -> Void)? = nil
 ) {
 	let state = SwitcherState(recording: model.initialState, protocolVersion: model.protocolNumber)
 	assert(state.packets == model.initialState, "the untouched state must replay the recording byte for byte")
@@ -30,6 +34,7 @@ public func simulateSwitcher(
 	_ = Macros(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	_ = RecordingAndStreaming(controllers, state: state, onChange: changed)
 	_ = AudioMeters(controllers, state: state)
+	simulateCameraControl(controllers, state: state, onChange: changed)
 
 	// Media pool upload: lock the store, request chunks until the image is complete, then announce the filled slot.
 	controllers.when { (request: Do.RequestLockPosition, connection) in
@@ -58,6 +63,57 @@ public func simulateSwitcher(
 	controllers.when { (ack: Raw<Titles.FTUA>, connection) in
 		uploads.acknowledge(ack.data, from: connection)
 	}
+	simulateMediaPool(controllers, state: state, uploads: uploads, frameSize: model.frameSize, captureProgram: captureProgram)
+}
+
+/// Still capture and clearing stills and clips. `captureProgram` supplies the program picture as RGBA at the frame
+/// size, from any thread; without it a capture is mid grey.
+func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState, uploads: StillUploads,
+                       frameSize: (width: Int, height: Int), captureProgram: ((@escaping (Data) -> Void) -> Void)?) {
+	// Capt: capture program into the first free still slot, named as a switcher names it.
+	controllers.when(title: "Capt") { _, _ in
+		let loop = MultiThreadedEventLoopGroup.currentEventLoop!
+		let store = { (rgba: Data) in
+			loop.execute {
+				guard let slot = uploads.freeSlot else { return }
+				uploads.store(slot: slot, name: "Capture \(slot + 1)", rgba: rgba, broadcastTo: controllers)
+			}
+		}
+		if let captureProgram {
+			captureProgram(store)
+		} else {
+			store(Data([128, 128, 128, 255].repeated(frameSize.width * frameSize.height)))
+		}
+	}
+	// CSTL: still slot.
+	controllers.when(title: "CSTL") { data, _ in
+		guard let slot = data.first else { return }
+		uploads.clear(slot: UInt16(slot), broadcastTo: controllers)
+	}
+	// CMPC: clip. MPCS: clip, used, name (64), frame count (UInt16). Its frames are MPfe in bank clip + 1.
+	controllers.when(title: "CMPC") { data, _ in
+		guard let clip = data.first, state["MPCS", UInt64(clip)] != nil else { return }
+		controllers.send(title: "MPCS", data: state.update("MPCS", index: [UInt64(clip)], length: 68) {
+			$0.replaceSubrange(1 ..< min($0.count, 68), with: [UInt8](repeating: 0, count: min($0.count, 68) - 1))
+		})
+		for frame in state.all("MPfe") where frame.count >= 5 && frame[0] == clip + 1 && frame[4] != 0 {
+			controllers.send(title: "MPfe", data: state.update("MPfe", index: [UInt64(frame[0]), frame.integer(at: Slot(2, 2))], length: 24) { $0[4] = 0 })
+		}
+	}
+	// SMPC: mask, clip, name (64), frame count (UInt16) → MPCS.
+	controllers.when(title: "SMPC") { data, _ in
+		let data = Array(data)
+		guard data.count >= 68, state["MPCS", UInt64(data[1])] != nil else { return }
+		controllers.send(title: "MPCS", data: state.update("MPCS", index: [UInt64(data[1])], length: 68) {
+			$0[1] = 1
+			$0.replaceSubrange(2 ..< 68, with: data[2 ..< 68])
+		})
+	}
+}
+
+extension Array {
+	/// The array repeated `count` times.
+	func repeated(_ count: Int) -> [Element] { Array([[Element]](repeating: self, count: count).joined()) }
 }
 
 /// Still uploads and downloads. Only touched from the switcher's event loop.
@@ -150,6 +206,29 @@ final class StillUploads {
 			height: pixels / width,
 			rgba: Media.decodeRunLength(yuvData: upload.data, uncompressedByteCount: Int(upload.start.size))
 		))
+	}
+
+	/// The first still slot nothing is in.
+	var freeSlot: UInt16? {
+		state.all("MPfe").first { $0.count >= 5 && $0[0] == 0 && $0[4] == 0 }.map { UInt16($0.integer(at: Slot(2, 2))) }
+	}
+
+	/// Stores a still made on the switcher (a capture) as if it had been uploaded, and announces it. A fresh hash, so
+	/// controllers don't show a cached thumbnail.
+	func store(slot: UInt16, name: String, rgba: Data, broadcastTo controllers: SwitcherConnections) {
+		stored[slot] = Media.encodeRunLength(rgbData: rgba)
+		let announcement = MediaPoolStill(slot: slot, name: name, hash: (0 ..< 16).map { _ in .random(in: 0 ... 255) }).dataBytes
+		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(slot)], length: announcement.count) { $0 = announcement })
+		onStill(Still(slot: slot, name: name, width: frameSize.width, height: frameSize.height, rgba: rgba))
+	}
+
+	/// Empties a still slot: bank, -, slot (UInt16), unused, no hash or name.
+	func clear(slot: UInt16, broadcastTo controllers: SwitcherConnections) {
+		guard state["MPfe", 0, UInt64(slot)] != nil else { return }
+		stored[slot] = nil
+		let empty = [0, 0, UInt8(slot >> 8), UInt8(slot & 0xff)] + [UInt8](repeating: 0, count: 20)
+		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(slot)], length: empty.count) { $0 = empty })
+		onStill(Still(slot: slot, name: "", width: 0, height: 0, rgba: Data()))
 	}
 
 	/// `FTSU`: transfer ID (UInt16), store (UInt16), 2 unused bytes, slot or clip frame (UInt16), type (UInt16).

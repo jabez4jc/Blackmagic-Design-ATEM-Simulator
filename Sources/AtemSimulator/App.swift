@@ -146,18 +146,37 @@ final class SimulatorModel: ObservableObject {
 		}
 	}
 
+	/// Program as the multiview window draws it, as RGBA at the model's frame size, for still capture.
+	func renderProgram() -> Data {
+		let (width, height) = switcherModel.frameSize
+		let painter = MultiviewPainter(picture: picture, stills: stills, time: Date().timeIntervalSinceReferenceDate)
+		let renderer = ImageRenderer(content: Canvas { context, size in painter.paintProgram(in: &context, size: size) }
+			.frame(width: CGFloat(width), height: CGFloat(height)))
+		renderer.scale = 1
+		var data = Data(count: width * height * 4)
+		guard let image = renderer.cgImage else { return data }
+		data.withUnsafeMutableBytes { buffer in
+			CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+			          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+				.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+		}
+		return data
+	}
+
 	func setPower(_ on: Bool) {
 		error = nil
 		if on {
 			let model = switcherModel
 			let switcher = Switcher(initialState: model.initialState) { controllers in
 				simulateSwitcher(controllers, model: model, onStill: { still in
-					let image = still.nsImage
+					let image = still.isCleared ? nil : still.nsImage
 					Task { @MainActor in
-						self.stills[still.slot] = ShownStill(name: still.name, width: still.width, height: still.height, image: image)
+						self.stills[still.slot] = image.map { ShownStill(name: still.name, width: still.width, height: still.height, image: $0) }
 					}
 				}, onPicture: { picture in
 					Task { @MainActor in self.picture = picture }
+				}, captureProgram: { done in
+					Task { @MainActor in done(self.renderProgram()) }
 				})
 			}
 			self.switcher = switcher

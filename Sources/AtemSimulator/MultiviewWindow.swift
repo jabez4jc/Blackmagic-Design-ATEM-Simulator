@@ -50,6 +50,12 @@ struct MultiviewPainter {
 		}
 	}
 
+	/// Program of the first mix effect filling the whole picture.
+	func paintProgram(in context: inout GraphicsContext, size: CGSize) {
+		context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+		draw(10010, in: CGRect(origin: .zero, size: size), context: &context)
+	}
+
 	// MARK: Tally and labels
 
 	private func tally(_ source: UInt16) -> Color? {

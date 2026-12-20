@@ -248,7 +248,7 @@ func status(_ title: String) -> UInt16 { watcher.messages(title).last.map { UInt
 func seconds(_ title: String) -> Int { watcher.messages(title).last.map { Int($0[0]) * 3600 + Int($0[1]) * 60 + Int($0[2]) } ?? -1 }
 watcher.send(Watcher.RcTM.self, [1, 0, 0, 0])
 watcher.wait(5, "recording never started: RTMS \(status("RTMS"))") { status("RTMS") == 0b11 }
-check(watcher.messages("RTMD").last.map { $0[9] & 0b1000 != 0 } ?? false, "the active disk isn't marked as recording")
+watcher.wait(5, "the active disk isn't marked as recording") { watcher.messages("RTMD").last.map { $0[9] & 0b1000 != 0 } ?? false }
 watcher.wait(5, "the recording duration never reached 1 s") { seconds("RTMR") >= 1 }
 watcher.send(Watcher.RcTM.self, [0, 0, 0, 0])
 watcher.wait(5, "recording never stopped: RTMS \(status("RTMS"))") { status("RTMS") == 0b10 && watcher.messages("RTMD").last.map { $0[9] & 0b1000 == 0 } ?? false }
@@ -278,5 +278,28 @@ check(leftLevel > -4000 && leftLevel < 0, "a source's level is \(leftLevel) cB, 
 Thread.sleep(forTimeInterval: 0.3)
 check(watcher.messages("FDLv").count == meterTicks, "levels kept coming after they were stopped")
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, and new controllers get the current state")
+// Still capture into the first free slot, named as a switcher names it, then clearing it.
+func stillSlots() -> [UInt16: [UInt8]] {
+	var slots = [UInt16: [UInt8]]()
+	for message in watcher.messages("MPfe") where message[0] == 0 { slots[UInt16(message[2]) << 8 | UInt16(message[3])] = message }
+	return slots
+}
+let freeSlot = stillSlots().filter { $0.value[4] == 0 }.keys.min()!
+watcher.send(Watcher.Capt.self, [])
+watcher.wait(5, "no capture announced in still \(freeSlot + 1)") {
+	stillSlots()[freeSlot].map { $0[4] == 1 && String(decoding: $0[24...].prefix { $0 != 0 }, as: UTF8.self) == "Capture \(freeSlot + 1)" } ?? false
+}
+watcher.send(Watcher.CSTL.self, [UInt8(freeSlot), 0, 0, 0])
+watcher.wait(5, "still \(freeSlot + 1) was never cleared") { stillSlots()[freeSlot]?[4] == 0 }
+
+// Camera control: set camera 1's video parameter 13 (Int8) to 5, then adjust it by +3; also a new Float parameter.
+func camera(_ source: UInt8, _ category: UInt8, _ parameter: UInt8) -> [UInt8]? { watcher.messages("CCdP").last { Array($0[0 ..< 3]) == [source, category, parameter] } }
+watcher.send(Watcher.CCmd.self, [1, 1, 13, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0])
+watcher.wait(5, "camera 1 parameter 1.13 never became 5") { camera(1, 1, 13).map { $0[3] == 1 && $0[5] == 1 && $0[16] == 5 } ?? false }
+watcher.send(Watcher.CCmd.self, [1, 1, 13, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0])
+watcher.wait(5, "camera 1 parameter 1.13 never became 8") { camera(1, 1, 13)?[16] == 8 }
+watcher.send(Watcher.CCmd.self, [2, 0, 3, 0, 0x80, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x04, 0x00, 0, 0, 0, 0, 0, 0])
+watcher.wait(5, "camera 2's aperture never became 0.5") { camera(2, 0, 3).map { $0[3] == 0x80 && $0[7] == 1 && $0[16] == 4 && $0[17] == 0 } ?? false }
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, and new controllers get the current state")
 exit(0)
