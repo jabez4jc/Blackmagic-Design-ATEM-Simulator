@@ -227,5 +227,23 @@ watcher.wait(5, "macro 8 was never renamed") { watcher.messages("MPrp").last.map
 let macroLatecomer = try Watcher()
 macroLatecomer.wait(10, "a new controller didn't get the renamed macro 8") { macroLatecomer.messages("MPrp").contains { macro($0) == (7, true, "Renamed") } }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, and new controllers get the current state")
+// Recording and streaming (this model records and streams): start, count up, stop.
+func status(_ title: String) -> UInt16 { watcher.messages(title).last.map { UInt16($0[0]) << 8 | UInt16($0[1]) } ?? 0 }
+func seconds(_ title: String) -> Int { watcher.messages(title).last.map { Int($0[0]) * 3600 + Int($0[1]) * 60 + Int($0[2]) } ?? -1 }
+watcher.send(Watcher.RcTM.self, [1, 0, 0, 0])
+watcher.wait(5, "recording never started: RTMS \(status("RTMS"))") { status("RTMS") == 0b11 }
+check(watcher.messages("RTMD").last.map { $0[9] & 0b1000 != 0 } ?? false, "the active disk isn't marked as recording")
+watcher.wait(5, "the recording duration never reached 1 s") { seconds("RTMR") >= 1 }
+watcher.send(Watcher.RcTM.self, [0, 0, 0, 0])
+watcher.wait(5, "recording never stopped: RTMS \(status("RTMS"))") { status("RTMS") == 0b10 && watcher.messages("RTMD").last.map { $0[9] & 0b1000 == 0 } ?? false }
+watcher.send(Watcher.StrR.self, [1, 0, 0, 0])
+watcher.wait(5, "streaming never connected") { status("StRS") == 0b10 }
+watcher.wait(5, "streaming never started: StRS \(status("StRS"))") { status("StRS") == 0b100 }
+watcher.wait(5, "the streaming duration never reached 1 s") { seconds("SRST") >= 1 }
+watcher.send(Watcher.StrR.self, [0, 0, 0, 0])
+watcher.wait(5, "streaming never stopped: StRS \(status("StRS"))") { status("StRS") == 1 }
+watcher.send(Watcher.STAB.self, [0, 1, 0xf4, 0, 0, 2, 0xee, 0])
+watcher.wait(5, "audio bitrates never changed") { watcher.messages("STAB").last == [0, 1, 0xf4, 0, 0, 2, 0xee, 0] }
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, and new controllers get the current state")
 exit(0)

@@ -12,6 +12,7 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 - **Switching**: Cut and Auto swap program and preview and take or drop the keyers selected for the next transition. Auto and the T-bar run frame by frame at the model's frame rate, for the rate of the chosen style (mix, dip, wipe, DVE, or a stinger's clip length). Preview transitions, fade to black, and downstream keyer Auto and Tie work too.
 - **Settings**: every settings command with a matching state message in Sofie atem-connection (57 of them: transitions, keyers, downstream keys, SuperSource, audio and Fairlight mixers, input names, aux outputs, media players and more) changes the switcher's state and is sent back to every controller, as on a real switcher.
 - **Macros**: record a macro (with timed pauses and user waits), run it, loop it, stop it, continue it after a user wait, rename it and delete it. Running a macro replays the commands sent while it recorded, as if a controller had sent them. Macros that come with a model's recording have names but no steps, so running one only shows it running for a frame.
+- **Recording and streaming**: on models that record or stream, Record and On Air go through the same states as on a switcher (starting, recording or streaming, stopping), the durations count up once a second, the disk's recording time counts down, and the record disk can be switched. Models recorded without a disk get a 10-hour disk named "Simulator". Nothing is actually written or streamed.
 - **State that lasts**: a controller that connects later, or ATEM Software Control after a restart, gets the current state, not the recording.
 - **Network discovery**: advertises itself over Bonjour like a real switcher, so it appears in ATEM Software Control's list of switchers on the network.
 - **No Xcode needed**: builds with the Command Line Tools and runs natively on Apple Silicon and Intel Macs.
@@ -79,7 +80,7 @@ Each model starts from the multiview settings in its recording, and replies use 
 - The simulator sends no video, so it can't show program output or render the multiview picture.
 - Changes last until the simulator restarts.
 - Macros recorded in the simulator are lost when it quits, and ATEM Software Control can't export or import them, because the macro file transfer isn't simulated.
-- Recording, streaming, audio level meters, camera control, still capture, and clip upload aren't simulated yet. Their settings commands still change the state, but nothing runs.
+- Audio level meters, camera control, still capture, and clip upload aren't simulated yet. Their settings commands still change the state, but nothing runs.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
 - Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page.
@@ -98,9 +99,10 @@ Drives the simulator over UDP with Swift-Atem's controller and checks:
 - multiview source, layout and overlay changes are applied and broadcast, and the parts a change doesn't cover are left alone;
 - settings commands, Cut, a 10-frame Auto, fade to black, downstream key Auto and an input rename behave as on a switcher;
 - a macro records a preview change, a 5-frame pause and a cut, replays them when run, and can be renamed;
+- recording and streaming start, count up and stop, and the audio bitrates can be set;
 - a controller that connects afterwards gets the changed state, including the renamed macro.
 
-Quit the app first, because both use UDP port 9910.
+Quit the app first, because both use UDP port 9910, and quit ATEM Software Control too: it connects to the check's switcher and locks the media pool, which makes the upload check fail.
 
 ## Regenerating the settings table
 

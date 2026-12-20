@@ -15,6 +15,12 @@ final class Watcher {
 	enum MPrp: Title { static let title = Message.Title(string: "MPrp") }
 	enum MRPr: Title { static let title = Message.Title(string: "MRPr") }
 	enum MRcS: Title { static let title = Message.Title(string: "MRcS") }
+	enum RTMS: Title { static let title = Message.Title(string: "RTMS") }
+	enum RTMR: Title { static let title = Message.Title(string: "RTMR") }
+	enum RTMD: Title { static let title = Message.Title(string: "RTMD") }
+	enum StRS: Title { static let title = Message.Title(string: "StRS") }
+	enum SRST: Title { static let title = Message.Title(string: "SRST") }
+	enum STAB: Title { static let title = Message.Title(string: "STAB") }
 	// Commands the checks send.
 	enum CTMx: Title { static let title = Message.Title(string: "CTMx") }
 	enum CTTp: Title { static let title = Message.Title(string: "CTTp") }
@@ -29,6 +35,8 @@ final class Watcher {
 	enum MSlp: Title { static let title = Message.Title(string: "MSlp") }
 	enum MAct: Title { static let title = Message.Title(string: "MAct") }
 	enum CMPr: Title { static let title = Message.Title(string: "CMPr") }
+	enum RcTM: Title { static let title = Message.Title(string: "RcTM") }
+	enum StrR: Title { static let title = Message.Title(string: "StrR") }
 
 	private let lock = NSLock()
 	private var received = [String: [[UInt8]]]()
@@ -39,6 +47,8 @@ final class Watcher {
 			record(PrgI.self, switcher); record(PrvI.self, switcher); record(TrPs.self, switcher); record(TrSS.self, switcher)
 			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(InPr.self, switcher)
 			record(MPrp.self, switcher); record(MRPr.self, switcher); record(MRcS.self, switcher)
+			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
+			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)
 		}
 	}
 

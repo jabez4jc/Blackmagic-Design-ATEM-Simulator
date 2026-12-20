@@ -31,6 +31,7 @@ HAND_WRITTEN = {"FTDa", "LOCK", "CMvP", "CMvI", "CMvO", "SaMw", "StMw", "VuMo", 
 # or reads at a version-dependent offset (SSBP: SuperSource, box from protocol 2.28).
 INDEX = {title: [(0, 1), (1, 1)] for title in ("MvIn", "MvOv", "VuMC", "SaMw", "StMw", "SSBP", "SSSB")}
 INDEX["LKST"] = [(0, 2)]
+INDEX["STAB"] = []  # symmetric: both bitrates are properties, not an index
 # Commands whose fields also appear in another state message of the same folder.
 TARGETS = {"CKMs": "KeBP"}
 READ_INDEX = re.compile(r"const (\w+) = rawCommand\.read(?:U?[Ii]nt|Uint|BigInt|BigUInt)(8|16|32|64)(?:BE)?\((\d+)\)")

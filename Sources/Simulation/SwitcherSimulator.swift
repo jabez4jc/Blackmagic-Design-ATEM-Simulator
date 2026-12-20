@@ -28,6 +28,7 @@ public func simulateSwitcher(
 	simulateMultiview(controllers, state: state, onChange: changed)
 	_ = Transitions(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	_ = Macros(controllers, state: state, frameRate: model.frameRate, onChange: changed)
+	_ = RecordingAndStreaming(controllers, state: state, onChange: changed)
 
 	// Media pool upload: lock the store, request chunks until the image is complete, then announce the filled slot.
 	controllers.when { (request: Do.RequestLockPosition, connection) in

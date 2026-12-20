@@ -316,7 +316,7 @@ extension SwitcherState {
 		"SSBd": [0x0002001c: [Slot(0, 1)]],
 		"SSSB": [0x00020020: [Slot(0, 1), Slot(1, 1)]],
 		"SSrc": [0x00000000: [], 0x0002001c: [Slot(0, 1)]],
-		"STAB": [0x0002001e: [Slot(0, 4)]],
+		"STAB": [0x0002001e: []],
 		"SaMw": [0x0002001c: [Slot(0, 1), Slot(1, 1)]],
 		"StMw": [0x00000000: [Slot(0, 1), Slot(1, 1)]],
 		"StRS": [0x0002001e: []],
