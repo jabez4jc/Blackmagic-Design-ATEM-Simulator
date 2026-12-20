@@ -185,7 +185,13 @@ func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, 
 		controllers.when(title: title) { data, _ in
 			let data = Array(data)
 			for command in group {
-				if let message = state.apply(command, data) { controllers.send(title: command.state, data: message) }
+				guard var message = state.apply(command, data) else { continue }
+				// TrSS: mix effect, style, selection, next style, next selection. Out of a transition, the next transition's
+				// style and selection are the current ones too, as every recording shows.
+				if command.state == "TrSS", message.count >= 5, state["TrPs", UInt64(message[0])].map({ $0.count > 1 && $0[1] == 0 }) ?? true {
+					message = state.update("TrSS", index: [UInt64(message[0])], length: message.count) { $0[1] = $0[3]; $0[2] = $0[4] }
+				}
+				controllers.send(title: command.state, data: message)
 			}
 			onChange()
 		}

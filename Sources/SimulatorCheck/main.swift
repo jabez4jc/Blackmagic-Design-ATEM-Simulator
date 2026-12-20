@@ -220,7 +220,8 @@ watcher.wait(5, "auto never finished") { source(watcher.latest("PrgI")) == progr
 let autoSeconds = Date().timeIntervalSince(autoStart)
 let inTransition = watcher.messages("TrPs").dropFirst(positionsBefore).filter { $0[1] == 1 }
 check(inTransition.count >= 8, "auto sent \(inTransition.count) in-transition positions, wanted about 9")
-check(watcher.latest("TrPs").map { $0[1] == 0 && $0[4] == 0 && $0[5] == 0 } ?? false, "TrPs after auto: \(watcher.latest("TrPs")!)")
+// The last TrPs can come just after the program change.
+watcher.wait(1, "TrPs after auto: \(watcher.latest("TrPs")!)") { watcher.latest("TrPs").map { $0[1] == 0 && $0[4] == 0 && $0[5] == 0 } ?? false }
 check(autoSeconds > 0.25 && autoSeconds < 1.5, "10-frame auto took \(autoSeconds) s")
 
 // Fade to black at 5 frames.

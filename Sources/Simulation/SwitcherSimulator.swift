@@ -32,12 +32,14 @@ public func simulateSwitcher(
 	assert(state.packets == model.initialState, "the untouched state must replay the recording byte for byte")
 	controllers.sendOnConnect { state.packets }
 	var mediaPlayers: RepeatedTask?
+	var transitions: Transitions?
 	var changed: () -> Void = {}
 	changed = {
 		// Setup isn't on the event loop, so the media players start with the first change, which is.
 		if mediaPlayers == nil, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
 			mediaPlayers = simulateMediaPlayers(controllers, state: state, frameRate: model.frameRate, on: loop, onChange: changed)
 		}
+		transitions?.settle()
 		let picture = SwitcherPicture.of(state)
 		updateTally(controllers, state: state, picture: picture)
 		onPicture(picture)
@@ -45,7 +47,7 @@ public func simulateSwitcher(
 	changed()
 	simulateSettings(controllers, state: state, onChange: changed)
 	simulateMultiview(controllers, state: state, onChange: changed)
-	_ = Transitions(controllers, state: state, frameRate: model.frameRate, onChange: changed)
+	transitions = Transitions(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	let macros = Macros(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	_ = RecordingAndStreaming(controllers, state: state, onChange: changed)
 	_ = AudioMeters(controllers, state: state)

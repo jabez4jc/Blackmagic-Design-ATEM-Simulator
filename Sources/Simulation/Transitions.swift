@@ -97,6 +97,15 @@ final class Transitions {
 		return frames ?? 25
 	}
 
+	/// Out of a transition, a switcher's remaining frames are the next transition's rate (ATEM Software Control shows
+	/// them as the transition rate), so they follow changes to the style and its rate.
+	func settle() {
+		for positions in state.all("TrPs") where positions.count >= 3 && positions[1] == 0 && running["me\(positions[0])"] == nil {
+			let me = positions[0]
+			if Int(positions[2]) != min(rate(me), 0xff) { position(me, inTransition: false, remaining: rate(me), position: 0) }
+		}
+	}
+
 	/// TrPs: mix effect, in transition, remaining frames, -, handle position (UInt16, 0 … 10000).
 	private func position(_ me: UInt8, inTransition: Bool, remaining: Int, position: Int) {
 		send("TrPs", state.update("TrPs", index: [UInt64(me)], length: 8) {
