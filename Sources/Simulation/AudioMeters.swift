@@ -126,7 +126,7 @@ final class AudioMeters {
 
 	// MARK: Classic
 
-	/// AMLv: number of sources (UInt16), -, master L, R, peak L, R, monitor L, R, peak L, R (UInt32), the sources' ids
+	/// AMLv: number of sources (UInt16) twice, master L, R, peak L, R, monitor L, R, peak L, R (UInt32), the sources' ids
 	/// (UInt16) padded to 4 bytes, then each source's L, R, peak L, peak R (UInt32). Levels are linear, 0x800000 is 0 dB.
 	private func classicLevels() -> [(String, [UInt8])] {
 		let inputs = state.all("AMIP").filter { $0.count >= 12 }
@@ -145,7 +145,8 @@ final class AudioMeters {
 		let masterGain = masterSettings.count >= 2 ? Self.decibels(masterSettings.integer(at: Slot(0, 2))) : 0
 		let master = (0 ..< 2).map { channel in silent ? Self.silence : sum(toMaster.map { $0[channel] }) + masterGain }
 		let masterLevels = [master[0], master[1], peak("ml", master[0]), peak("mr", master[1])]
-		let header = [UInt8(inputs.count >> 8), UInt8(inputs.count & 0xff), 0, 0] + (masterLevels + masterLevels).flatMap(Self.linear)
+		let count = [UInt8(inputs.count >> 8), UInt8(inputs.count & 0xff)]
+		let header = count + count + (masterLevels + masterLevels).flatMap(Self.linear)
 		return [("AMLv", header + ids + levels)]
 	}
 
