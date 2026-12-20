@@ -5,8 +5,8 @@ import NIOPosix
 /// Macro recording and playback. A macro recorded here is the commands controllers sent while it recorded, with timed
 /// pauses and user waits; running it feeds those commands back in as if a controller had sent them. Macros that came
 /// with the model's recording have names but no steps, so running one only shows it running for a frame. A macro uploaded
-/// as a file (by ATEM Software Control restoring a switcher's settings) is kept as it came, to download again, but its
-/// steps are in Blackmagic's own format, which isn't read here, so running it is the same.
+/// as a file (by ATEM Software Control restoring a switcher's settings) is kept as it came, to download again, and runs the
+/// steps `MacroFormat` reads from it; a macro recorded here downloads as a file of the steps `MacroFormat` can write.
 /// Byte layouts follow Sofie atem-connection (`src/commands/Macro`). Only touched from the switcher's event loop.
 final class Macros {
 	enum Step { case command(String, [UInt8]), pause(frames: Int), userWait }
@@ -100,8 +100,8 @@ final class Macros {
 		return (data[2] != 0, Array(data[8 ..< nameEnd]), Array(data[nameEnd ..< descriptionEnd]))
 	}
 
-	private func setProperties(_ index: UInt16, used: Bool, name: [UInt8], description: [UInt8]) {
-		var data = [UInt8(index >> 8), UInt8(index & 0xff), used ? 1 : 0, 0,
+	private func setProperties(_ index: UInt16, used: Bool, name: [UInt8], description: [UInt8], unsupported: Bool = false) {
+		var data = [UInt8(index >> 8), UInt8(index & 0xff), used ? 1 : 0, unsupported ? 1 : 0,
 		            UInt8(name.count >> 8), UInt8(name.count & 0xff), UInt8(description.count >> 8), UInt8(description.count & 0xff)]
 		data += name + description
 		data += [UInt8](repeating: 0, count: (4 - data.count % 4) % 4)
@@ -117,16 +117,21 @@ final class Macros {
 
 	// MARK: Files
 
-	/// Keeps an uploaded macro and announces it, unless that macro is running or recording.
+	/// Keeps an uploaded macro and announces it, unless that macro is running or recording. Steps that can't be read are
+	/// skipped, and the macro is marked as having unsupported operations.
 	func uploaded(_ index: UInt16, name: String, description: String, bytes: [UInt8]) {
 		guard index < count, player?.index != index, recorder?.index != index else { return }
-		(steps[index], files[index]) = ([], bytes)
-		setProperties(index, used: true, name: Array(name.utf8), description: Array(description.utf8))
+		let decoded = MacroFormat.decode(bytes, protocolVersion: state.protocolVersion)
+		(steps[index], files[index]) = (decoded.steps, bytes)
+		setProperties(index, used: true, name: Array(name.utf8), description: Array(description.utf8), unsupported: decoded.unsupported)
 		onChange()
 	}
 
-	/// An uploaded macro's bytes. Empty for macros recorded here or that came with the model's recording.
-	func file(_ index: UInt16) -> [UInt8] { files[index] ?? [] }
+	/// An uploaded macro's bytes as they came, or a recorded macro's steps as a file. Empty for macros that came with the
+	/// model's recording.
+	func file(_ index: UInt16) -> [UInt8] {
+		files[index] ?? steps[index].map { MacroFormat.encode($0, protocolVersion: state.protocolVersion).bytes } ?? []
+	}
 
 	// MARK: Recording
 
