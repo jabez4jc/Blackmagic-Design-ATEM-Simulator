@@ -37,7 +37,11 @@ var recordedWindow: [UInt8]?, changedWindow: [UInt8]?, wantedSource: UInt16 = 0
 var recordedLayout: [UInt8]?, changedLayout: [UInt8]?, wantedLayout: UInt8 = 0
 var recordedOverlay: [UInt8]?, changedOverlay: [UInt8]?
 
-let switcher = Switcher(initialState: model.initialState) { simulateSwitcher($0, model: model) { still = $0; received.signal() } }
+// Startup states go in a folder of the check's own, so one saved in the app doesn't change what the check sees.
+let startupStates = FileManager.default.temporaryDirectory.appending(path: "SimulatorCheck-\(ProcessInfo.processInfo.processIdentifier)")
+let switcher = Switcher(initialState: model.initialState) {
+	simulateSwitcher($0, model: model, startupStates: startupStates) { still = $0; received.signal() }
+}
 _ = try switcher.channel.wait()
 
 let controller = try Controller(forSwitcherAt: "127.0.0.1") { switcher in
@@ -193,8 +197,75 @@ watcher.send(Watcher.CMPP.self, [1, followVideo == 0 ? 1 : 0, 0, 0])
 watcher.wait(5, "no FMPP with audio follow video changed") { watcher.messages("FMPP").last?[0] == (followVideo == 0 ? 1 : 0) }
 watcher.send(Watcher.CFIP.self, [2, 0, 0x03, 0xe9, 0, 4, 0, 0])
 watcher.wait(5, "no FAIP for input 1001 with input level 4") { watcher.messages("FAIP").last { $0[0] == 0x03 && $0[1] == 0xe9 }?[12] == 4 }
+// Timecode: free running (CTCC 0), set to 01:02:03:04, then read back (TiRq) a moment later.
+watcher.send(Watcher.CTCC.self, [0, 0, 0, 0])
+watcher.wait(5, "no TCCc in free run") { watcher.messages("TCCc").last?[0] == 0 }
+watcher.send(Watcher.Time.self, [1, 2, 3, 4, 0, 0, 0, 0])
+watcher.send(Watcher.TiRq.self, [])
+watcher.wait(5, "no Time between 01:02:03:04 and 01:02:05:00") {
+	watcher.messages("Time").last.map { $0[0] == 1 && $0[1] == 2 && ($0[2] == 3 && $0[3] >= 4 || $0[2] == 4) } ?? false
+}
+
+// Display clock: count down from 10 s (DCPC start from and mode), reset (DCSC 2), run half a second, stop, read (DSTR).
+let displayClock: [UInt8] = [0x01, 0x40] + [UInt8](repeating: 0, count: 11) + [0, 0, 10, 0] + [UInt8](repeating: 0, count: 11)
+watcher.send(Watcher.DCPC.self, displayClock)
+watcher.wait(5, "no DCPV counting down from 10 s") { watcher.messages("DCPV").last.map { $0[11 ..< 16] == [0, 0, 10, 0, 0] } ?? false }
+watcher.send(Watcher.DCSC.self, [0, 2, 0, 0])
+watcher.wait(5, "no DSTV at 10 s after a reset") { watcher.messages("DSTV").last?[1 ..< 5] == [0, 0, 10, 0] }
+watcher.send(Watcher.DCSC.self, [0, 1, 0, 0])
+Thread.sleep(forTimeInterval: 0.5)
+watcher.send(Watcher.DCSC.self, [0, 0, 0, 0])
+watcher.wait(5, "display clock didn't stop counting down below 10 s") {
+	watcher.messages("DCPV").last?[16] == 0 && watcher.messages("DSTV").last.map { $0[3] == 9 && $0[1 ..< 3] == [0, 0] } ?? false
+}
+let stoppedAt = watcher.messages("DSTV").last!
+watcher.send(Watcher.DSTR.self, [])
+Thread.sleep(forTimeInterval: 0.3)
+check(watcher.messages("DSTV").last! == stoppedAt, "a stopped display clock moved to \(watcher.messages("DSTV").last!)")
+
+// Fly key 1: store its DVE settings as keyframe A, run to full screen, then back to A.
+watcher.wait(5, "no initial KeDV for key 1") { watcher.messages("KeDV").contains { $0[0] == 0 && $0[1] == 0 } }
+let keyA = watcher.messages("KeDV").last { $0[0] == 0 && $0[1] == 0 }!
+watcher.send(Watcher.SFKF.self, [0, 0, 1, 0])
+watcher.wait(5, "keyframe A wasn't stored") {
+	watcher.messages("KKFP").last { $0[0 ..< 3] == [0, 0, 1] }?[4 ..< 24] == keyA[4 ..< 24] && watcher.messages("KeFS").last { $0[0] == 0 && $0[1] == 0 }?[2] == 1
+}
+watcher.send(Watcher.RFlK.self, [0, 0, 0, 0, 3, 0, 0, 0])
+watcher.wait(5, "key 1 didn't fly to full screen") {
+	watcher.messages("KeDV").last { $0[0] == 0 && $0[1] == 0 }?[4 ..< 24] == [0, 0, 3, 0xe8, 0, 0, 3, 0xe8] + [UInt8](repeating: 0, count: 12)
+		&& watcher.messages("KeFS").last { $0[0] == 0 && $0[1] == 0 }?[6] == 4
+}
+watcher.send(Watcher.RFlK.self, [0, 0, 0, 0, 1, 0, 0, 0])
+watcher.wait(5, "key 1 didn't fly back to keyframe A") {
+	watcher.messages("KeDV").last { $0[0] == 0 && $0[1] == 0 }?[4 ..< 24] == keyA[4 ..< 24] && watcher.messages("KeFS").last { $0[0] == 0 && $0[1] == 0 }?[6] == 1
+}
+
+// Resets: a Fairlight source's equaliser gain (CFSP mask 16) goes back to the recording's with RICE.
+let fairlightSource = watcher.messages("FASP").first!
+var equaliserGain = Array(fairlightSource[0 ..< 2]), resetEqualiser = [UInt8](repeating: 0, count: 20)
+equaliserGain = [0, 16] + equaliserGain + [0, 0, 0, 0] + Array(fairlightSource[8 ..< 16]) + [UInt8](repeating: 0, count: 32)
+equaliserGain.replaceSubrange(28 ..< 32, with: [0, 0, 0x01, 0xf4]) // +5 dB
+watcher.send(Watcher.CFSP.self, equaliserGain)
+let sameSource = { (m: [UInt8]) in m[0 ..< 2] == fairlightSource[0 ..< 2] && m[8 ..< 16] == fairlightSource[8 ..< 16] }
+watcher.wait(5, "no FASP with an equaliser gain of 5 dB") { watcher.messages("FASP").last(where: sameSource)?[32 ..< 36] == [0, 0, 0x01, 0xf4] }
+resetEqualiser[0] = 1
+resetEqualiser.replaceSubrange(2 ..< 4, with: fairlightSource[0 ..< 2])
+resetEqualiser.replaceSubrange(8 ..< 16, with: fairlightSource[8 ..< 16])
+resetEqualiser[16] = 1
+watcher.send(Watcher.RICE.self, resetEqualiser)
+watcher.wait(5, "RICE didn't put back the recorded equaliser gain") { watcher.messages("FASP").last(where: sameSource)?[32 ..< 36] == fairlightSource[32 ..< 36] }
+
+// Startup state: saved (SRsv) as one hex line per packet, then cleared (SRcl).
+let startupFile = startupStates.appending(path: model.name + ".data")
+watcher.send(Watcher.SRsv.self, [0, 0, 0, 0])
+watcher.wait(5, "no startup state saved") { (try? String(contentsOf: startupFile, encoding: .utf8))?.split(separator: "\n").count ?? 0 >= model.initialState.count }
+watcher.send(Watcher.SRcl.self, [0, 0, 0, 0])
+watcher.wait(5, "startup state wasn't cleared") { !FileManager.default.fileExists(atPath: startupFile.path) }
+
 watcher.send(Watcher.CTTp.self, [3, 0, 0, 1])
-watcher.wait(5, "no TrSS with a mix of the background next") { watcher.latest("TrSS").map { $0[3] == 0 && $0[4] == 1 } ?? false }
+watcher.wait(5, "no TrSS with a mix of the background, now and next") { watcher.latest("TrSS").map { $0[1 ..< 5] == [0, 1, 0, 1] } ?? false }
+// Out of a transition, the remaining frames (ATEM Software Control's rate box) are the next transition's: the mix's 10.
+watcher.wait(5, "TrPs doesn't show the mix rate of 10 frames") { watcher.latest("TrPs").map { $0[1] == 0 && $0[2] == 10 } ?? false }
 watcher.send(Watcher.CPvI.self, [0, 0, 0, UInt8(preview)])
 watcher.wait(5, "preview never became \(preview)") { source(watcher.latest("PrvI")) == preview }
 
@@ -384,5 +455,5 @@ watcher.wait(5, "media player 1 never looped the clip") {
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties included), cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
 exit(0)

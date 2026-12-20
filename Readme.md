@@ -19,6 +19,10 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 - **Still capture and clearing**: Capture Still stores program, as the multiview window draws it, in the first free still slot, named "Capture" and the slot number as a switcher names it. Stills and clips can be cleared, and clips renamed.
 - **Camera control**: setting or adjusting a camera parameter (lens, video, colour correction …) from the Camera page is reported back to every controller with its new value, as a switcher does once the camera confirms it. Values aren't limited to each parameter's range, and the test pictures don't change with them.
 - **State that lasts**: a controller that connects later, or ATEM Software Control after a restart, gets the current state, not the recording.
+- **Flying keys**: an upstream key's DVE settings can be stored as keyframe A or B, and the key runs to A, B, full screen or off screen in a direction, frame by frame over its DVE rate.
+- **Clocks**: the switcher's timecode free runs or follows the time of day, can be set and is reported when a controller asks. On models with a display clock, it counts down, counts up or shows the time of day, and can be started, stopped and reset.
+- **Resets**: resetting a Fairlight input's or the master's equaliser or dynamics, an advanced chroma key's adjustments, or a source's peak levels puts back what the model's recording has, which stands in for the switcher's defaults.
+- **Startup state**: File › Save Startup State in ATEM Software Control saves the switcher's settings for that model, and the simulator starts from them (instead of the recording) until File › Clear Startup State. They are kept in `~/Library/Application Support/AtemSimulator/Startup State`.
 - **Network discovery**: advertises itself over Bonjour like a real switcher, so it appears in ATEM Software Control's list of switchers on the network.
 - **No Xcode needed**: builds with the Command Line Tools and runs natively on Apple Silicon and Intel Macs.
 
@@ -87,12 +91,12 @@ Each model starts from the multiview settings in its recording, and replies use 
 ## Limitations
 
 - The simulator sends no video over the network; its pictures are only drawn in the multiview window. Keys are approximations (see Multiview), and borders, shadows, masks, crops and DVE rotation aren't drawn.
-- Changes last until the simulator restarts.
+- Changes last until the simulator restarts, unless saved as the startup state. Macro steps, uploaded stills and clips aren't part of the startup state.
 - Changing the video mode changes only the mode controllers see: the simulator keeps drawing at the recording's size and frame rate. The media pool split changes the clip lengths controllers see, but clip uploads aren't limited to them.
 - Macros are lost when the simulator quits. Only the common macro steps listed above are read and written: other steps in an uploaded macro don't run, and other commands recorded in the simulator run but are left out of its download.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
-- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and audio meters from its Audio page, both Fairlight and the classic mixer (Television Studio HD). Its Camera page shows the simulated cameras and follows camera control changes made by another controller. Recording (REC and STOP) and streaming (ON AIR and OFF) have been run from its Output panel on the Mini Extreme ISO. Macros recorded in the simulator with every common step were saved with File › Save As and showed every step; edited and restored with File › Restore, it ran in the simulator.
+- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and audio meters from its Audio page, both Fairlight and the classic mixer (Television Studio HD). Its Camera page shows the simulated cameras and follows camera control changes made by another controller. Recording (REC and STOP) and streaming (ON AIR and OFF) have been run from its Output panel on the Mini Extreme ISO. Save Startup State and Clear Startup State have been used from its File menu, and the saved state came back after restarting both apps. Macros recorded in the simulator with every common step were saved with File › Save As and showed every step; edited and restored with File › Restore, it ran in the simulator.
 
 ## Checking the simulator
 
@@ -107,6 +111,7 @@ Drives the simulator over UDP with Swift-Atem's controller and checks:
 - downloading that still returns the uploaded data, and a recorded clip frame returns a placeholder;
 - multiview source, layout and overlay changes are applied and broadcast, and the parts a change doesn't cover are left alone;
 - settings commands, including SuperSource box position, source and border, the media pool split, video mode, Fairlight audio follow video and an input's level, Cut, a 10-frame Auto, fade to black, downstream key Auto and an input rename behave as on a switcher;
+- the timecode can be set and read back, the display clock counts down, stops and resets, key 1 flies to full screen and back to a stored keyframe, a Fairlight equaliser reset puts back the recorded gain, and the startup state is saved and cleared;
 - a macro records a preview change, a 5-frame pause and a cut, replays them when run, downloads as those steps, and can be renamed;
 - an uploaded macro file downloads unchanged, reports its unknown step as unsupported, runs its program, downstream key rate and SuperSource box changes, then runs another macro;
 - recording and streaming start, count up and stop, and the audio bitrates can be set;

@@ -36,6 +36,13 @@ final class AudioMeters {
 		}
 		// Peak resets (RFLP on Fairlight, RAMP on classic) clear every peak hold.
 		controllers.when(title: fairlight ? "RFLP" : "RAMP") { [self] _, _ in peaks.removeAll() }
+		// RFIP: input (UInt16), -, source (Int64), …: clears one Fairlight source's peak holds.
+		controllers.when(title: "RFIP") { [self] data, _ in
+			let data = Array(data)
+			guard data.count >= 16 else { return }
+			let name = "\(data.integer(at: Slot(0, 2))).\(data.integer(at: Slot(8, 8)))"
+			peaks = peaks.filter { !$0.key.hasPrefix(name) || $0.key.dropFirst(name.count).first?.isNumber == true }
+		}
 	}
 
 	private func start() {

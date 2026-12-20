@@ -18,6 +18,13 @@ final class Watcher {
 	enum VidM: Title { static let title = Message.Title(string: "VidM") }
 	enum FMPP: Title { static let title = Message.Title(string: "FMPP") }
 	enum FAIP: Title { static let title = Message.Title(string: "FAIP") }
+	enum Time: Title { static let title = Message.Title(string: "Time") }
+	enum TCCc: Title { static let title = Message.Title(string: "TCCc") }
+	enum DCPV: Title { static let title = Message.Title(string: "DCPV") }
+	enum DSTV: Title { static let title = Message.Title(string: "DSTV") }
+	enum KKFP: Title { static let title = Message.Title(string: "KKFP") }
+	enum KeFS: Title { static let title = Message.Title(string: "KeFS") }
+	enum KeDV: Title { static let title = Message.Title(string: "KeDV") }
 	enum InPr: Title { static let title = Message.Title(string: "InPr") }
 	enum MPrp: Title { static let title = Message.Title(string: "MPrp") }
 	enum MRPr: Title { static let title = Message.Title(string: "MRPr") }
@@ -45,6 +52,17 @@ final class Watcher {
 	enum CVdM: Title { static let title = Message.Title(string: "CVdM") }
 	enum CMPP: Title { static let title = Message.Title(string: "CMPP") }
 	enum CFIP: Title { static let title = Message.Title(string: "CFIP") }
+	enum TiRq: Title { static let title = Message.Title(string: "TiRq") }
+	enum CTCC: Title { static let title = Message.Title(string: "CTCC") }
+	enum DCPC: Title { static let title = Message.Title(string: "DCPC") }
+	enum DCSC: Title { static let title = Message.Title(string: "DCSC") }
+	enum DSTR: Title { static let title = Message.Title(string: "DSTR") }
+	enum SFKF: Title { static let title = Message.Title(string: "SFKF") }
+	enum RFlK: Title { static let title = Message.Title(string: "RFlK") }
+	enum CFSP: Title { static let title = Message.Title(string: "CFSP") }
+	enum RICE: Title { static let title = Message.Title(string: "RICE") }
+	enum SRsv: Title { static let title = Message.Title(string: "SRsv") }
+	enum SRcl: Title { static let title = Message.Title(string: "SRcl") }
 	enum CTTp: Title { static let title = Message.Title(string: "CTTp") }
 	enum CPvI: Title { static let title = Message.Title(string: "CPvI") }
 	enum DCut: Title { static let title = Message.Title(string: "DCut") }
@@ -74,7 +92,7 @@ final class Watcher {
 	init() throws {
 		controller = try Controller(forSwitcherAt: "127.0.0.1") { [self] switcher in
 			record(PrgI.self, switcher); record(PrvI.self, switcher); record(TlIn.self, switcher); record(TlSr.self, switcher); record(TrPs.self, switcher); record(TrSS.self, switcher)
-			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(DskP.self, switcher); record(SSBP.self, switcher); record(SSSB.self, switcher); record(MPSp.self, switcher); record(VidM.self, switcher); record(FMPP.self, switcher); record(FAIP.self, switcher); record(InPr.self, switcher)
+			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(DskP.self, switcher); record(SSBP.self, switcher); record(SSSB.self, switcher); record(MPSp.self, switcher); record(VidM.self, switcher); record(FMPP.self, switcher); record(FAIP.self, switcher); record(Time.self, switcher); record(TCCc.self, switcher); record(DCPV.self, switcher); record(DSTV.self, switcher); record(KKFP.self, switcher); record(KeFS.self, switcher); record(KeDV.self, switcher); record(InPr.self, switcher)
 			record(MPrp.self, switcher); record(MRPr.self, switcher); record(MRcS.self, switcher)
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
 			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)

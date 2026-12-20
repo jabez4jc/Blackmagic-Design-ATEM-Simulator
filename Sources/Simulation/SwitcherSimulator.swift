@@ -20,17 +20,24 @@ public struct Still {
 
 /// Answers ATEM Software Control the way the chosen switcher model would: settings commands change the switcher state
 /// (starting as the model's recording) and are broadcast back, transitions run frame by frame, stills can be uploaded
-/// and downloaded, and controllers that connect later get the current state.
+/// and downloaded, and controllers that connect later get the current state. A startup state saved in `startupStates`
+/// replaces the recording.
 public func simulateSwitcher(
 	_ controllers: SwitcherConnections,
 	model: SwitcherModel,
+	startupStates: URL = StartupState.defaultFolder,
 	onStill: @escaping (Still) -> Void,
 	onPicture: @escaping (SwitcherPicture) -> Void = { _ in },
 	captureProgram: ((_ done: @escaping (_ rgba: Data) -> Void) -> Void)? = nil
 ) {
-	let state = SwitcherState(recording: model.initialState, protocolVersion: model.protocolNumber)
-	assert(state.packets == model.initialState, "the untouched state must replay the recording byte for byte")
+	let startup = StartupState(folder: startupStates, model: model)
+	let recording = startup.load() ?? model.initialState
+	let state = SwitcherState(recording: recording, protocolVersion: model.protocolNumber)
+	assert(state.packets == recording, "the untouched state must replay the recording byte for byte")
 	controllers.sendOnConnect { state.packets }
+	// SRsv / SRcl: mode (always 0). Save or clear the startup state.
+	controllers.when(title: "SRsv") { _, _ in try? startup.save(state) }
+	controllers.when(title: "SRcl") { _, _ in startup.clear() }
 	var mediaPlayers: RepeatedTask?
 	var transitions: Transitions?
 	var changed: () -> Void = {}
@@ -52,6 +59,9 @@ public func simulateSwitcher(
 	_ = RecordingAndStreaming(controllers, state: state, onChange: changed)
 	_ = AudioMeters(controllers, state: state)
 	simulateCameraControl(controllers, state: state, onChange: changed)
+	simulateResets(controllers, state: state, onChange: changed)
+	_ = Clocks(controllers, state: state, frameRate: model.frameRate, onChange: changed)
+	_ = FlyKeys(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 
 	// Media pool upload: lock the store, request chunks until the image is complete, then announce the filled slot.
 	controllers.when { (request: Do.RequestLockPosition, connection) in

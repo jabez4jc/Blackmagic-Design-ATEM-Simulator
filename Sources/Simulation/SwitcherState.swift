@@ -39,6 +39,8 @@ final class SwitcherState {
 	let protocolVersion: UInt32
 	private let recording: [[UInt8]]
 	private var messages = [Key: [UInt8]]()
+	/// The messages as the recording has them, for resets.
+	private var recorded = [Key: [UInt8]]()
 	/// Messages that weren't in the recording, in the order they were first made.
 	private var added = [Key]()
 
@@ -54,6 +56,21 @@ final class SwitcherState {
 			messages[key] = data
 		}
 		messages = messages.filter { !ambiguous.contains($0.key.title) }
+		recorded = messages
+	}
+
+	/// Puts back the recorded `slots` (the whole message when nil) of every message of `title` whose index starts with
+	/// `prefix`, and returns the changed messages. Resets use it: the recording stands in for the switcher's defaults.
+	func restore(_ title: String, prefix: [UInt64] = [], slots: [Slot]? = nil) -> [[UInt8]] {
+		recorded.filter { $0.key.title == title && $0.key.index.starts(with: prefix) }
+			.sorted { $0.key.index.lexicographicallyPrecedes($1.key.index) }
+			.map { key, original in
+				update(title, index: key.index, length: original.count) { message in
+					for slot in slots ?? [Slot(0, original.count)] where slot.end <= min(message.count, original.count) {
+						message.replaceSubrange(slot.offset ..< slot.end, with: original[slot.offset ..< slot.end])
+					}
+				}
+			}
 	}
 
 	/// The index fields of a state message for this protocol version.
@@ -120,7 +137,10 @@ final class SwitcherState {
 
 	/// The recording with every stored message in place of its recorded version, and new messages before `InCm`.
 	/// A message whose length changed (a macro's name …) moves there too, so recorded packets never grow.
-	var packets: [[UInt8]] {
+	var packets: [[UInt8]] { packets(keepingRecorded: []) }
+
+	/// `packets`, but with messages of the `recorded` titles as the recording has them, and none of theirs added since.
+	func packets(keepingRecorded recorded: Set<String>) -> [[UInt8]] {
 		var packets = [[UInt8]](), moved = [[UInt8]]()
 		for packet in recording {
 			var rebuilt = [UInt8](), offset = 0
@@ -129,7 +149,7 @@ final class SwitcherState {
 				guard length >= 8, offset + length <= packet.count else { break }
 				let title = String(decoding: packet[offset + 4 ..< offset + 8], as: UTF8.self)
 				let data = Array(packet[offset + 8 ..< offset + length])
-				let current = key(title, data).flatMap { messages[$0] } ?? data
+				let current = recorded.contains(title) ? data : key(title, data).flatMap { messages[$0] } ?? data
 				if current.count == data.count {
 					rebuilt += packet[offset ..< offset + 8] + current
 				} else {
@@ -139,7 +159,8 @@ final class SwitcherState {
 			}
 			packets.append(rebuilt + packet[offset...])
 		}
-		packets.insert(contentsOf: moved + added.map { Self.message($0.title, messages[$0]!) }, at: max(0, packets.count - 1))
+		let new = added.filter { !recorded.contains($0.title) }.map { Self.message($0.title, messages[$0]!) }
+		packets.insert(contentsOf: moved + new, at: max(0, packets.count - 1))
 		return packets
 	}
 
