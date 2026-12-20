@@ -251,6 +251,25 @@ watcher.wait(5, "the talkback microphone gain never changed") { watcher.messages
 watcher.send(Watcher.TlMe.self, [0, 1, 0, 0])
 watcher.wait(5, "mix effect 1's tally config never changed") { watcher.messages("TlMe").last.map { $0[0] == 0 && $0[1] == 1 } ?? false }
 
+// Key 1's type and fill together (CKfT: mix effect, keyer, type, -, fill): luma, input 2. KBfT and KeBP follow.
+watcher.send(Watcher.CKfT.self, [0, 0, 0, 0, 0, 2, 0, 0])
+watcher.wait(5, "key 1's type and fill never changed") {
+	watcher.messages("KBfT").last { $0[0] == 0 && $0[1] == 0 }.map { $0[2] == 0 && $0[4 ..< 6] == [0, 2] } ?? false
+		&& watcher.messages("KeBP").last { $0[0] == 0 && $0[1] == 0 }.map { $0[2] == 0 && $0[6 ..< 8] == [0, 2] } ?? false
+}
+// Fade to black enabled (at 1), aux output 1's dim level (CFAO mask 8) and an analog input's mic power (CFEP mask 2).
+watcher.send(Watcher.FEna.self, [0, 0, 0, 0])
+watcher.wait(5, "fade to black was never disabled") { watcher.messages("FEna").last?[1] == 0 }
+watcher.send(Watcher.CFAO.self, [8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30])
+watcher.wait(5, "aux output 1's dim level never changed") { watcher.messages("FMAO").last { $0[0] == 0 }?[10 ..< 12] == [0, 30] }
+let analogInput = Array(watcher.messages("FIEP").first![0 ..< 2])
+watcher.send(Watcher.CFEP.self, [2, 0] + analogInput + [0, 1, 0, 0])
+watcher.wait(5, "analog input \(analogInput)'s mic power never changed") { watcher.messages("FIEP").last { Array($0[0 ..< 2]) == analogInput }?[3] == 1 }
+// Aux shadow: enable it for an aux (aux, -, input, enabled).
+let shadow = watcher.messages("auSE").first!
+watcher.send(Watcher.auSE.self, Array(shadow[0 ..< 4]) + [1, 0, 0, 0])
+watcher.wait(5, "aux shadow was never enabled") { watcher.messages("auSE").last { $0[0 ..< 4] == shadow[0 ..< 4] }?[4] == 1 }
+
 // Resets: a Fairlight source's equaliser gain (CFSP mask 16) goes back to the recording's with RICE.
 let fairlightSource = watcher.messages("FASP").first!
 var equaliserGain = Array(fairlightSource[0 ..< 2]), resetEqualiser = [UInt8](repeating: 0, count: 20)
@@ -487,5 +506,5 @@ watcher.wait(5, "the media pool was never cleared") {
 	stillSlots().values.allSatisfy { $0[4] == 0 } && watcher.messages("MPCS").last { $0[0] == 0 }.map { $0[1] == 0 } ?? false
 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain and tally config included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, and new controllers get the current state")
 exit(0)

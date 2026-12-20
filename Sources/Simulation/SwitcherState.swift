@@ -78,6 +78,10 @@ final class SwitcherState {
 	static let handWrittenIndex: [String: [UInt32: [Slot]]] = [
 		"MMOP": [0: [Slot(0, 1)]], "ATMP": [0: [Slot(0, 1)]], "TMIP": [0: [Slot(0, 1), Slot(2, 2)]],
 		"LdPr": [0: []], "FMMT": [0: []], "TlMe": [0: [Slot(0, 1)]],
+		"AiVM": [0: []], "ClrM": [0: []], "DTOE": [0: []], "SSCs": [0: []], "SSDC": [0: []], "SLow": [0: []], "SPtM": [0: []],
+		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(0, 1), Slot(2, 2)]],
+		"KBfT": [0: [Slot(0, 1), Slot(1, 1)]], "CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
+		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 	]
 	static let index = generatedIndex.merging(handWrittenIndex) { generated, _ in generated }
 
@@ -225,7 +229,57 @@ extension SettingCommand {
 		               fields: [Field(bit: nil, set: Slot(0, 4), state: Slot(0, 4))]),
 		SettingCommand("TlMe", state: "TlMe", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
 		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
-	]
+		// An upstream key's type and fill together. CKfT: mix effect, keyer, type, -, fill (UInt16) → KBfT: mix effect,
+		// keyer, type, -, fill, cut (UInt16 each), and KeBP (type at 2, fill at 6). The type, fill and cut commands
+		// change KBfT too.
+		keyed("CKfT", "KBfT", mask: nil, [Field(bit: nil, set: Slot(2, 1), state: Slot(2, 1)), Field(bit: nil, set: Slot(4, 2), state: Slot(4, 2))]),
+		keyed("CKfT", "KeBP", mask: nil, [Field(bit: nil, set: Slot(2, 1), state: Slot(2, 1)), Field(bit: nil, set: Slot(4, 2), state: Slot(6, 2))]),
+		keyed("CKeF", "KBfT", mask: nil, [Field(bit: nil, set: Slot(2, 2), state: Slot(4, 2))]),
+		keyed("CKeC", "KBfT", mask: nil, [Field(bit: nil, set: Slot(2, 2), state: Slot(6, 2))]),
+		SettingCommand("CKTp", state: "KBfT", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1),
+		               index: [Pair(set: 1, state: 0, size: 1), Pair(set: 2, state: 1, size: 1)],
+		               fields: [Field(bit: 1, set: Slot(3, 1), state: Slot(2, 1))]),
+		// CCcs: mask, -, -, -, periodic flush interval (UInt32) → CCst: the interval.
+		SettingCommand("CCcs", state: "CCst", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
+		               fields: [Field(bit: 1, set: Slot(4, 4), state: Slot(0, 4))]),
+		// Fairlight analog inputs. CFEP: mask, -, input (UInt16), input level, mic power → FIEP: input (UInt16), input
+		// level, mic power.
+		SettingCommand("CFEP", state: "FIEP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 2, state: 0, size: 2)],
+		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(2, 1)), Field(bit: 2, set: Slot(5, 1), state: Slot(3, 1))]),
+		// Fairlight aux outputs. CFAI: mask, aux, input (UInt16), gain (Int32), mute, two settings, a UInt16 → FMAI: aux, -,
+		// input, then the same fields at the same places. CFAO: mask, aux, -, -, then FMAO's gain (Int32), mute, two
+		// settings and dim level (UInt16), at the same places (FMAO: aux …).
+		SettingCommand("CFAI", state: "FMAI", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1),
+		               index: [Pair(set: 1, state: 0, size: 1), Pair(set: 2, state: 2, size: 2)],
+		               fields: [Slot(4, 4), Slot(8, 1), Slot(9, 1), Slot(10, 2)].enumerated().map { Field(bit: 1 << UInt64($0.offset), set: $0.element, state: $0.element) }),
+		SettingCommand("CFAO", state: "FMAO", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 1, state: 0, size: 1)],
+		               fields: [Slot(4, 4), Slot(8, 1), Slot(9, 1), Slot(10, 2)].enumerated().map { Field(bit: 1 << UInt64($0.offset), set: $0.element, state: $0.element) }),
+		// The down-converted HD and multiview video modes for a core video mode: CDHV and CMVM: core mode, mode → DHVm
+		// and MvVM: the same.
+		SettingCommand("CDHV", state: "DHVm", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
+		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
+		SettingCommand("CMVM", state: "MvVM", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
+		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
+		// Also sent with their own titles, a setting at 0: auto video mode, colorimetry, DSK tally override, SuperSource
+		// cascade, streaming down-conversion, low latency streaming and the serial port's function. Fade to black enabled
+		// is at 1. RTMP authentication: user name (64), password (64). SRT extensions: -, the extensions (515).
+		// Aux shadow enabled: aux, -, input (UInt16), enabled.
+	] + ["AiVM", "ClrM", "DTOE", "SSCs", "SSDC", "SLow", "SPtM"].map { echo($0, Slot(0, 1)) }
+	  + [echo("FEna", Slot(1, 1)), echo("SAth", Slot(0, 128)), echo("SRES", Slot(1, 515)),
+	     SettingCommand("auSE", state: "auSE", protocols: 0 ..< 0xffff_ffff, mask: nil,
+	                    index: [Pair(set: 0, state: 0, size: 1), Pair(set: 2, state: 2, size: 2)],
+	                    fields: [Field(bit: nil, set: Slot(4, 1), state: Slot(4, 1))])]
+
+	/// A keyer setting: mix effect, keyer, then `fields`.
+	private static func keyed(_ title: String, _ state: String, mask: Slot?, _ fields: [Field]) -> SettingCommand {
+		SettingCommand(title, state: state, protocols: 0 ..< 0xffff_ffff, mask: mask,
+		               index: [Pair(set: 0, state: 0, size: 1), Pair(set: 1, state: 1, size: 1)], fields: fields)
+	}
+
+	/// A setting a controller sends with its state message's own title, unindexed: `field` is copied.
+	private static func echo(_ title: String, _ field: Slot) -> SettingCommand {
+		SettingCommand(title, state: title, protocols: 0 ..< 0xffff_ffff, mask: nil, index: [], fields: [Field(bit: nil, set: field, state: field)])
+	}
 }
 
 /// Answers every settings command in the generated and hand-written tables: the fields its mask selects are copied into

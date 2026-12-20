@@ -92,6 +92,15 @@ final class Watcher {
 	enum LdPr: Title { static let title = Message.Title(string: "LdPr") }
 	enum FMMT: Title { static let title = Message.Title(string: "FMMT") }
 	enum TlMe: Title { static let title = Message.Title(string: "TlMe") }
+	enum CKfT: Title { static let title = Message.Title(string: "CKfT") }
+	enum KBfT: Title { static let title = Message.Title(string: "KBfT") }
+	enum KeBP: Title { static let title = Message.Title(string: "KeBP") }
+	enum FEna: Title { static let title = Message.Title(string: "FEna") }
+	enum CFAO: Title { static let title = Message.Title(string: "CFAO") }
+	enum FMAO: Title { static let title = Message.Title(string: "FMAO") }
+	enum CFEP: Title { static let title = Message.Title(string: "CFEP") }
+	enum FIEP: Title { static let title = Message.Title(string: "FIEP") }
+	enum auSE: Title { static let title = Message.Title(string: "auSE") }
 	enum SCPS: Title { static let title = Message.Title(string: "SCPS") }
 
 	private let lock = NSLock()
@@ -106,6 +115,7 @@ final class Watcher {
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
 			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)
 			record(FMLv.self, switcher); record(FDLv.self, switcher); record(FASP.self, switcher); record(MPfe.self, switcher); record(CCdP.self, switcher); record(MPCS.self, switcher); record(RCPS.self, switcher)
+			record(KBfT.self, switcher); record(KeBP.self, switcher); record(FEna.self, switcher); record(FMAO.self, switcher); record(FIEP.self, switcher); record(auSE.self, switcher)
 			record(LdPr.self, switcher); record(FMMT.self, switcher); record(TlMe.self, switcher)
 		}
 	}
