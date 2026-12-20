@@ -179,6 +179,20 @@ watcher.wait(5, "no SSBP for box 2 with source 3 and x -400") {
 }
 watcher.send(Watcher.CSSB.self, [0, 1, 0, 1, 1] + [UInt8](repeating: 0, count: 19))
 watcher.wait(5, "no SSSB for box 2 with its border on") { watcher.messages("SSSB").last { $0[0] == 0 && $0[1] == 1 }?[2] == 1 }
+// Settings written by hand: the media pool split (clips of 50 and 100 frames, so 50 of the recording's 200 left
+// unassigned), video mode (changed, then put back), Fairlight audio follow video, and input 1001's input level.
+watcher.wait(5, "no initial MPSp, VidM, FMPP or FAIP") { ["MPSp", "VidM", "FMPP", "FAIP"].allSatisfy { !watcher.messages($0).isEmpty } }
+watcher.send(Watcher.CMPS.self, [0, 50, 0, 100, 0, 0, 0, 0])
+watcher.wait(5, "no MPSp with clips of 50 and 100 frames and 50 unassigned") { watcher.messages("MPSp").last?[0 ..< 10] == [0, 50, 0, 100, 0, 0, 0, 0, 0, 50] }
+let videoMode = watcher.messages("VidM").last![0]
+watcher.send(Watcher.CVdM.self, [videoMode == 3 ? 4 : 3, 0, 0, 0])
+watcher.wait(5, "no VidM with the new video mode") { watcher.messages("VidM").last?[0] == (videoMode == 3 ? 4 : 3) }
+watcher.send(Watcher.CVdM.self, [videoMode, 0, 0, 0])
+let followVideo = watcher.messages("FMPP").last![0]
+watcher.send(Watcher.CMPP.self, [1, followVideo == 0 ? 1 : 0, 0, 0])
+watcher.wait(5, "no FMPP with audio follow video changed") { watcher.messages("FMPP").last?[0] == (followVideo == 0 ? 1 : 0) }
+watcher.send(Watcher.CFIP.self, [2, 0, 0x03, 0xe9, 0, 4, 0, 0])
+watcher.wait(5, "no FAIP for input 1001 with input level 4") { watcher.messages("FAIP").last { $0[0] == 0x03 && $0[1] == 0xe9 }?[12] == 4 }
 watcher.send(Watcher.CTTp.self, [3, 0, 0, 1])
 watcher.wait(5, "no TrSS with a mix of the background next") { watcher.latest("TrSS").map { $0[3] == 0 && $0[4] == 1 } ?? false }
 watcher.send(Watcher.CPvI.self, [0, 0, 0, UInt8(preview)])
@@ -369,5 +383,5 @@ watcher.wait(5, "media player 1 never looped the clip") {
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes included), cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties included), cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
 exit(0)

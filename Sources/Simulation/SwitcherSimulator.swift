@@ -125,6 +125,19 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 			$0.replaceSubrange(2 ..< 68, with: data[2 ..< 68])
 		})
 	}
+	// CMPS: frames for clips 1 to 4 (UInt16 each) → MPSp: the same, then the frames left unassigned (UInt16). The total
+	// stays the recording's; a split that doesn't fit is refused.
+	controllers.when(title: "CMPS") { data, _ in
+		let data = Array(data)
+		guard data.count >= 8, let current = state["MPSp"], current.count >= 10 else { return }
+		let frames = { (bytes: [UInt8]) in (0 ..< 4).reduce(0) { $0 + Int(bytes.integer(at: Slot($1 * 2, 2))) } }
+		let total = frames(current) + Int(current.integer(at: Slot(8, 2)))
+		guard frames(data) <= total else { return }
+		controllers.send(title: "MPSp", data: state.update("MPSp", index: [], length: current.count) {
+			$0.replaceSubrange(0 ..< 8, with: data[0 ..< 8])
+			$0.write(UInt64(total - frames(data)), at: Slot(8, 2))
+		})
+	}
 }
 
 /// Tally from M/E 1, as a switcher's tally output gives it. Program: its program source, preview too during a transition,

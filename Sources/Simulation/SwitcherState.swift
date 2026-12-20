@@ -150,8 +150,8 @@ final class SwitcherState {
 }
 
 extension SettingCommand {
-	/// Settings commands the generator leaves out because atem-connection lays them out by protocol version. Every
-	/// recording here is protocol 2.28 or later.
+	/// Settings commands the generator leaves out: atem-connection lays them out by protocol version, or doesn't pair them
+	/// with their state message. Every recording here is protocol 2.30 or later.
 	static let handWritten = [
 		// CSBP: mask (UInt16), SuperSource, box, enabled, -, source, x, y, size, cropped, -, crop top, bottom, left, right;
 		// SSBP has the same fields two bytes earlier (SuperSource, box, enabled, -, source …).
@@ -160,6 +160,20 @@ extension SettingCommand {
 		               fields: [(2, 1), (4, 2), (6, 2), (8, 2), (10, 2), (12, 1), (14, 2), (16, 2), (18, 2), (20, 2)].enumerated().map {
 		               	Field(bit: 1 << UInt64($0.offset), set: Slot($0.element.0 + 2, $0.element.1), state: Slot($0.element.0, $0.element.1))
 		               }),
+		// Commands atem-connection doesn't pair with a state message: audio follow video, classic (CAMP → AMPP) and
+		// Fairlight (CMPP → FMPP): mask, value → value.
+		SettingCommand("CAMP", state: "AMPP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
+		               fields: [Field(bit: 1, set: Slot(1, 1), state: Slot(0, 1))]),
+		SettingCommand("CMPP", state: "FMPP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
+		               fields: [Field(bit: 1, set: Slot(1, 1), state: Slot(0, 1))]),
+		// CVdM: video mode → VidM. Only the mode changes: pictures keep the recording's size and frame rate.
+		SettingCommand("CVdM", state: "VidM", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [],
+		               fields: [Field(bit: nil, set: Slot(0, 1), state: Slot(0, 1))]),
+		// CFIP (from protocol 2.30): mask, -, input (UInt16), configuration, input level → FAIP: input (UInt16) …,
+		// configuration at 10, input level at 12.
+		SettingCommand("CFIP", state: "FAIP", protocols: 0x0002_001e ..< 0xffff_ffff, mask: Slot(0, 1),
+		               index: [Pair(set: 2, state: 0, size: 2)],
+		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(10, 1)), Field(bit: 2, set: Slot(5, 1), state: Slot(12, 1))]),
 	]
 }
 
