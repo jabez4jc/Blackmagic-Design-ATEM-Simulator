@@ -1,5 +1,8 @@
 // swift-tools-version:5.9
 import PackageDescription
+import Foundation
+
+let packageDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 
 let package = Package(
 	name: "AtemSimulator",
@@ -16,7 +19,13 @@ let package = Package(
 			dependencies: [.product(name: "Atem", package: "Swift-Atem"), .product(name: "NIOCore", package: "swift-nio"), .product(name: "NIOPosix", package: "swift-nio")],
 			resources: [.copy("Recordings")]
 		),
-		.executableTarget(name: "AtemSimulator", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")]),
+		// Info.plist is linked into the executable, since `swift run` has no app bundle: macOS needs its camera usage description.
+		.executableTarget(
+			name: "AtemSimulator",
+			dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")],
+			exclude: ["Info.plist"],
+			linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", packageDirectory + "/Sources/AtemSimulator/Info.plist"])]
+		),
 		// A plain executable rather than a test target: `swift test` needs Xcode's test frameworks, `swift run SimulatorCheck` doesn't.
 		.executableTarget(name: "SimulatorCheck", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")]),
 	]

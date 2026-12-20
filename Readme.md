@@ -76,13 +76,15 @@ Uploading clips and clearing slots aren't supported.
 
 Change multiview settings in ATEM Software Control. The simulator applies each change and sends the new state to every connected controller, as a real switcher does. The **Multiview** section of the simulator window shows each multiview's layout, whether program and preview are swapped, and the source in each window.
 
-Click **Open Multiview** to see a multiview as the switcher's multiview output would show it, in a window of its own: the configured layout, each window's label, and red and green tally borders, all following ATEM Software Control's settings. Inputs show moving test pictures named after the input; program and preview follow cuts, transitions (a wipe sweeps, other styles mix) and fade to black; aux and clean feed windows show what's routed to them; media players show the still they're set to if it was uploaded to the simulator; colour generators, colour bars and black look as they should. Other sources (SuperSource, recording status …) show a panel with their name.
+Click **Open Multiview** to see a multiview as the switcher's multiview output would show it, in a window of its own: the configured layout, each window's label, and red and green tally borders, all following ATEM Software Control's settings. Inputs show moving test pictures named after the input; program and preview follow cuts, transitions (a wipe sweeps, other styles mix) and fade to black; aux and clean feed windows show what's routed to them; media players show the still they're set to if it was uploaded to the simulator; colour generators, colour bars and black look as they should. Upstream keys on air are drawn on program (and on preview when the next transition will take them on): a DVE key in its box, a pattern key through an ellipse, and luma and chroma keys as keyed fills. Downstream keys are drawn on program, fading with their transition, but not on clean feeds. A keyed fill that's a media player with a still uploaded to the simulator shows through the still's own transparency; test pictures have no key signal, so other keyed fills show as a lower-third band. SuperSource shows its boxes over (or under) its art. Sources keyed on air get a red tally. Other sources (recording status …) show a panel with their name.
+
+Under **Inputs** in the simulator window, any input can show a camera on this Mac or a video file (looping, muted) instead of its test picture, everywhere the input appears, including still captures. The choices are kept between launches. The first time an input uses a camera, macOS asks for camera access.
 
 Each model starts from the multiview settings in its recording, and replies use that model's message layout. ATEM Mini has no multiview.
 
 ## Limitations
 
-- The simulator sends no video over the network; its pictures are only drawn in the multiview window. Keyers, downstream keyers and SuperSource boxes aren't drawn yet, and inputs can't yet show a Mac camera or video file.
+- The simulator sends no video over the network; its pictures are only drawn in the multiview window. Keys are approximations (see Multiview), and borders, shadows, masks, crops and DVE rotation aren't drawn.
 - Changes last until the simulator restarts.
 - Macros recorded in the simulator are lost when it quits, and ATEM Software Control can't export or import them, because the macro file transfer isn't simulated.
 - Clip upload isn't simulated yet.

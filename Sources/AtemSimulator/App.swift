@@ -46,6 +46,8 @@ struct AtemSimulatorApp: App {
 							}
 						}
 						Divider()
+						InputsView(feeds: model.feeds, picture: model.picture)
+						Divider()
 						Text("Multiview").font(.headline)
 						if model.picture.multiviews.isEmpty {
 							Text("This model has no multiview.").font(.caption).foregroundStyle(.secondary)
@@ -99,6 +101,40 @@ struct MultiviewView: View {
 	}
 }
 
+/// What each video input shows: its test picture, a camera on this Mac, or a video file.
+struct InputsView: View {
+	@ObservedObject var feeds: InputFeeds
+	let picture: SwitcherPicture
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			Text("Inputs").font(.headline)
+			Text("Each input shows a moving test picture, or a camera on this Mac or a looping video file, in the multiview window and still captures.")
+				.font(.caption)
+				.foregroundStyle(.secondary)
+			if let error = feeds.error { Text(error).font(.caption).foregroundStyle(.red) }
+			let inputs = picture.names.keys.filter { (1 ... 999).contains($0) }.sorted()
+			LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .leading)], alignment: .leading, spacing: 4) {
+				ForEach(inputs, id: \.self) { input in
+					HStack {
+						Text(picture.names[input]?.long ?? "Input \(input)").frame(width: 90, alignment: .leading).lineLimit(1)
+						Menu(feeds.choices[input]?.title ?? "Test picture") {
+							Button("Test picture") { feeds.set(nil, for: input) }
+							Divider()
+							ForEach(InputFeeds.availableCameras, id: \.uniqueID) { camera in
+								Button(camera.localizedName) { feeds.set(.camera(id: camera.uniqueID, name: camera.localizedName), for: input) }
+							}
+							Divider()
+							Button("Video File…") { feeds.chooseFile(for: input) }
+						}
+						.frame(maxWidth: 150)
+					}
+				}
+			}
+		}
+	}
+}
+
 /// A bare SwiftPM executable has no bundle, so it has to opt into being a regular foreground app.
 final class AppDelegate: NSObject, NSApplicationDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
@@ -120,6 +156,8 @@ final class SimulatorModel: ObservableObject {
 	@Published private(set) var isOn = false
 	@Published private(set) var error: String?
 	@Published private(set) var stills = [UInt16: ShownStill]()
+	/// Cameras and video files shown on inputs instead of test pictures.
+	let feeds = InputFeeds()
 	/// What the switcher shows now, for the multiview windows.
 	@Published private(set) var picture = SwitcherPicture()
 	@Published private(set) var switcherModel = SwitcherModel.all.first { $0.name == UserDefaults.standard.string(forKey: "model") }
@@ -149,7 +187,7 @@ final class SimulatorModel: ObservableObject {
 	/// Program as the multiview window draws it, as RGBA at the model's frame size, for still capture.
 	func renderProgram() -> Data {
 		let (width, height) = switcherModel.frameSize
-		let painter = MultiviewPainter(picture: picture, stills: stills, time: Date().timeIntervalSinceReferenceDate)
+		let painter = MultiviewPainter(picture: picture, stills: stills, time: Date().timeIntervalSinceReferenceDate, frames: feeds.frames)
 		let renderer = ImageRenderer(content: Canvas { context, size in painter.paintProgram(in: &context, size: size) }
 			.frame(width: CGFloat(width), height: CGFloat(height)))
 		renderer.scale = 1

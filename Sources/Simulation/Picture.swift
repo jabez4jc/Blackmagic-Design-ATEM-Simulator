@@ -22,6 +22,24 @@ public struct SwitcherPicture {
 	/// Multiview window overlays by multiview and window: label on, border on.
 	public var overlays = [Int: [Int: (label: Bool, border: Bool)]]()
 
+	/// An upstream keyer: type (0 luma, 1 chroma, 2 pattern, 3 DVE), fill and key sources, whether it's on air, and where
+	/// a DVE or pattern key sits: centre in screen units (x ±16, y ±9, up positive) and size (1 is full screen).
+	public struct Key {
+		public var type: UInt8, fill: UInt16, cut: UInt16, onAir: Bool
+		public var x = 0.0, y = 0.0, width = 1.0, height = 1.0
+	}
+	/// Upstream keyers by mix effect, in keyer order.
+	public var keys = [Int: [Key]]()
+	/// The keyers the next transition takes on or off (bit n is keyer n), by mix effect, for what preview shows.
+	public var nextKeys = [Int: UInt8]()
+	/// A downstream keyer: fill and key sources and how much it's on (0 … 1, part way during its transition).
+	public struct DownstreamKey { public var fill: UInt16, cut: UInt16, amount: Double }
+	public var downstreamKeys = [DownstreamKey]()
+	/// A SuperSource box: source, centre in screen units (x ±16, y ±9, up positive) and size (1 is full screen).
+	public struct Box { public var source: UInt16, x: Double, y: Double, size: Double }
+	/// SuperSources by index: art fill, whether art is in front of the boxes, and the enabled boxes in order.
+	public var superSources = [Int: (art: UInt16, artInFront: Bool, boxes: [Box])]()
+
 	public init() {}
 
 	static func of(_ state: SwitcherState) -> SwitcherPicture {
@@ -61,7 +79,56 @@ public struct SwitcherPicture {
 		for message in state.all("MvOv") where message.count >= 4 {
 			picture.overlays[Int(message[0]), default: [:]][Int(message[1])] = (message[3] & 1 != 0, message[3] & 2 != 0)
 		}
+		picture.addKeys(state)
 		return picture
+	}
+
+	private mutating func addKeys(_ state: SwitcherState) {
+		// KeBP: mix effect, keyer, type, -, can fly, fly enabled, fill (UInt16), key (UInt16). KeOn: mix effect, keyer, on air.
+		for properties in state.all("KeBP") where properties.count >= 10 {
+			let (me, keyer) = (properties[0], properties[1])
+			var key = Key(type: properties[2], fill: UInt16(properties.integer(at: Slot(6, 2))), cut: UInt16(properties.integer(at: Slot(8, 2))),
+			              onAir: state["KeOn", UInt64(me), UInt64(keyer)].map { $0.count > 2 && $0[2] != 0 } ?? false)
+			// KeDV: mix effect, keyer, -, -, size x, size y (UInt32, 1000 is full), position x, y (Int32, 1000 is one unit).
+			if key.type == 3, let dve = state["KeDV", UInt64(me), UInt64(keyer)], dve.count >= 20 {
+				key.width = Double(dve.integer(at: Slot(4, 4))) / 1000
+				key.height = Double(dve.integer(at: Slot(8, 4))) / 1000
+				key.x = Double(dve.signed(at: Slot(12, 4))) / 1000
+				key.y = Double(dve.signed(at: Slot(16, 4))) / 1000
+			}
+			// KePt: mix effect, keyer, style, -, size, symmetry, softness, position x, y (UInt16, 0 … 10000).
+			if key.type == 2, let pattern = state["KePt", UInt64(me), UInt64(keyer)], pattern.count >= 14 {
+				key.width = Double(pattern.integer(at: Slot(4, 2))) / 10000
+				key.height = key.width
+				key.x = (Double(pattern.integer(at: Slot(10, 2))) / 10000 - 0.5) * 32
+				key.y = (0.5 - Double(pattern.integer(at: Slot(12, 2))) / 10000) * 18
+			}
+			keys[Int(me), default: []].append(key)
+		}
+		// TrSS: mix effect, style, selection, next style, next selection (bit 0 background, bits 1 … keyers).
+		for styles in state.all("TrSS") where styles.count >= 5 { nextKeys[Int(styles[0])] = styles[4] >> 1 }
+		// DskB: keyer, -, fill, key (UInt16). DskS: keyer, on air, in transition, auto, towards on air, remaining frames.
+		for sources in state.all("DskB") where sources.count >= 6 {
+			let keyer = UInt64(sources[0])
+			let status = state["DskS", keyer] ?? []
+			let rate = max(1, Double(state["DskP", keyer].map { $0.count > 2 ? $0[2] : 25 } ?? 25))
+			var amount = status.count > 1 && status[1] != 0 ? 1.0 : 0
+			if status.count > 5, status[2] != 0 {
+				let done = 1 - min(1, Double(status[5]) / rate)
+				amount = status[4] != 0 ? done : 1 - done
+			}
+			downstreamKeys.append(DownstreamKey(fill: UInt16(sources.integer(at: Slot(2, 2))), cut: UInt16(sources.integer(at: Slot(4, 2))), amount: amount))
+		}
+		// SSrc: SuperSource, -, art fill, art key (UInt16), art option (0 behind, 1 in front).
+		for properties in state.all("SSrc") where properties.count >= 7 {
+			let id = Int(properties[0])
+			// SSBP: SuperSource, box, enabled, -, source (UInt16), x, y (Int16, 100 is one unit), size (UInt16, 1000 is full).
+			let boxes = state.all("SSBP").filter { $0.count >= 12 && Int($0[0]) == id && $0[2] != 0 }.map {
+				Box(source: UInt16($0.integer(at: Slot(4, 2))), x: Double($0.signed(at: Slot(6, 2))) / 100,
+				    y: Double($0.signed(at: Slot(8, 2))) / 100, size: Double($0.integer(at: Slot(10, 2))) / 1000)
+			}
+			superSources[id] = (UInt16(properties.integer(at: Slot(2, 2))), properties[6] != 0, boxes)
+		}
 	}
 }
 
