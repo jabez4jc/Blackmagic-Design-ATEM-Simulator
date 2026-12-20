@@ -17,6 +17,7 @@ Local changes:
 - **Message trace.** In `MessageHandler.swift`, setting the `ATEM_TRACE` environment variable prints the title and first 16 data bytes of every incoming message to standard error.
 
 - **Messages by title.** `SwitcherConnections` gains `when(title:_:)`, for handlers of messages that have no `Message` type, and `send(title:data:)`. `ConnectionState` gains `send(title:data:)`.
+- **Watching and replaying messages.** `ContextualMessageHandler` gains `observer`, called with every message that has a title handler just before that handler, and `handle(title:data:in:)`. `SwitcherConnections` exposes them as `observe(_:)` and `receive(title:data:from:)`, which macros use to record commands and run them.
 - **Current state on connect.** `SwitcherConnections.sendOnConnect(_:)` supplies the message payloads sent to each controller that connects, in place of the fixed initial state.
 
 Drop this folder and go back to the upstream package once a release includes equivalent fixes.

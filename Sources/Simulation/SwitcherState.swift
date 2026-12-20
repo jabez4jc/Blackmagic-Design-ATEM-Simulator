@@ -119,28 +119,33 @@ final class SwitcherState {
 	}
 
 	/// The recording with every stored message in place of its recorded version, and new messages before `InCm`.
+	/// A message whose length changed (a macro's name …) moves there too, so recorded packets never grow.
 	var packets: [[UInt8]] {
-		var packets = recording
-		for (index, packet) in packets.enumerated() {
-			var offset = 0
+		var packets = [[UInt8]](), moved = [[UInt8]]()
+		for packet in recording {
+			var rebuilt = [UInt8](), offset = 0
 			while offset + 8 <= packet.count {
 				let length = Int(packet[offset]) << 8 | Int(packet[offset + 1])
 				guard length >= 8, offset + length <= packet.count else { break }
 				let title = String(decoding: packet[offset + 4 ..< offset + 8], as: UTF8.self)
 				let data = Array(packet[offset + 8 ..< offset + length])
-				if let key = key(title, data), let current = messages[key], current.count == data.count {
-					packets[index].replaceSubrange(offset + 8 ..< offset + length, with: current)
+				let current = key(title, data).flatMap { messages[$0] } ?? data
+				if current.count == data.count {
+					rebuilt += packet[offset ..< offset + 8] + current
+				} else {
+					moved.append(Self.message(title, current))
 				}
 				offset += length
 			}
+			packets.append(rebuilt + packet[offset...])
 		}
-		var extra = [UInt8]()
-		for key in added {
-			let data = messages[key]!
-			extra += [UInt8((data.count + 8) >> 8), UInt8((data.count + 8) & 0xff), 0, 0] + Array(key.title.utf8) + data
-		}
-		if !extra.isEmpty { packets.insert(extra, at: max(0, packets.count - 1)) }
+		packets.insert(contentsOf: moved + added.map { Self.message($0.title, messages[$0]!) }, at: max(0, packets.count - 1))
 		return packets
+	}
+
+	/// A message: length (UInt16, with this 8-byte header), 2 unused bytes, title, data.
+	static func message(_ title: String, _ data: [UInt8]) -> [UInt8] {
+		[UInt8((data.count + 8) >> 8), UInt8((data.count + 8) & 0xff), 0, 0] + Array(title.utf8) + data
 	}
 }
 

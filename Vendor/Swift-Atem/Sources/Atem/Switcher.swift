@@ -181,6 +181,12 @@ public protocol SwitcherConnections {
 
 	/// Supplies the message payloads sent to each controller that connects from now on, in place of the initial state.
 	func sendOnConnect(_ state: @escaping () -> [[UInt8]])
+
+	/// Calls `observer` with every message that has a title handler, just before the handler.
+	func observe(_ observer: @escaping (_ title: String, _ data: ArraySlice<UInt8>, _ context: ConnectionState)->Void)
+
+	/// Handles a message, given as its title and the bytes after it, as if `context` had sent it.
+	func receive(title: String, data: [UInt8], from context: ConnectionState)
 }
 
 extension SwitcherHandler: SwitcherConnections {
@@ -202,5 +208,13 @@ extension SwitcherHandler: SwitcherConnections {
 
 	func sendOnConnect(_ state: @escaping () -> [[UInt8]]) {
 		currentState = state
+	}
+
+	func observe(_ observer: @escaping (_ title: String, _ data: ArraySlice<UInt8>, _ context: ConnectionState)->Void) {
+		messageHandler.observer = observer
+	}
+
+	func receive(title: String, data: [UInt8], from context: ConnectionState) {
+		messageHandler.handle(title: title, data: data, in: context)
 	}
 }

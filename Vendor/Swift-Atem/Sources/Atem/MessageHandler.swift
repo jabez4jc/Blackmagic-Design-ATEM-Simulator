@@ -30,13 +30,25 @@ public class ContextualMessageHandler: MessageParser {
 		titleHandlers[Array(title.utf8).reduce(0) { $0 << 8 | UInt32($1) }] = handler
 	}
 
+	/// Called with the title and data of every message that has a title handler, just before the handler.
+	public var observer: ((_ title: String, _ data: ArraySlice<UInt8>, _ context: Context) -> Void)?
+
 	final func handle(rawMessage: RawMessage, in context: Context) throws {
 		if let (message, handler) = try self.message(from: rawMessage) {
 			message.execute(handler, in: context)
 		} else {
 			let titlePosition = Message.Title.position.advanced(by: rawMessage.startIndex)
-			titleHandlers[UInt32(from: rawMessage[titlePosition])]?(rawMessage[titlePosition.endIndex...], context)
+			if let handler = titleHandlers[UInt32(from: rawMessage[titlePosition])] {
+				let data = rawMessage[titlePosition.endIndex...]
+				observer?(String(decoding: rawMessage[titlePosition], as: UTF8.self), data, context)
+				handler(data, context)
+			}
 		}
+	}
+
+	/// Handles a message given as its title and the bytes after it, as if it came from `context`.
+	public func handle(title: String, data: [UInt8], in context: Context) {
+		try? handle(rawMessage: ArraySlice(Array(title.utf8) + data), in: context)
 	}
 
 	final func handle(messages: [RawMessage], in context: Context) throws {

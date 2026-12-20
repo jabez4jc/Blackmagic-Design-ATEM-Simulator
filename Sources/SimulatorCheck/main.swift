@@ -197,5 +197,35 @@ latecomer.wait(10, "a new controller got program \(source(latecomer.latest("PrgI
 	source(latecomer.latest("PrgI")) == program && latecomer.messages("InPr").contains { $0[1] == 1 && name(of: $0) == "Check camera" }
 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto and input rename work, and new controllers get the current state")
+// Macros: record macro 8 (preview, 5-frame pause, cut), switch away, run it, then rename it.
+func padded(_ bytes: [UInt8]) -> [UInt8] { bytes + Array(repeating: 0, count: (4 - bytes.count % 4) % 4) }
+func macro(_ message: [UInt8]) -> (index: UInt16, used: Bool, name: String) {
+	(UInt16(message[0]) << 8 | UInt16(message[1]), message[2] != 0, String(decoding: message[8 ..< 8 + Int(message[5])], as: UTF8.self))
+}
+let macroSource = [UInt16(1), 2, 3, 4].first { $0 != program && $0 != preview }!
+watcher.send(Watcher.MSRc.self, padded([0, 7, 0, 11, 0, 0] + Array("Check macro".utf8)))
+watcher.wait(5, "macro 8 never started recording") { watcher.messages("MRcS").last.map { $0[0] == 1 && $0[3] == 7 } ?? false }
+watcher.send(Watcher.CPvI.self, [0, 0, 0, UInt8(macroSource)])
+watcher.send(Watcher.MSlp.self, [0, 0, 0, 5])
+watcher.send(Watcher.DCut.self, [0, 0, 0, 0])
+watcher.send(Watcher.MAct.self, [0xff, 0xff, 2, 0])
+watcher.wait(5, "macro 8 was never saved") { watcher.messages("MPrp").last.map { macro($0) == (7, true, "Check macro") } ?? false && watcher.messages("MRcS").last?[0] == 0 }
+check(source(watcher.latest("PrgI")) == macroSource, "commands didn't take effect while recording")
+watcher.send(Watcher.DCut.self, [0, 0, 0, 0])
+watcher.send(Watcher.CPvI.self, [0, 0, 0, UInt8(preview)])
+watcher.wait(5, "couldn't switch away from the macro's source") { source(watcher.latest("PrgI")) == program && source(watcher.latest("PrvI")) == preview }
+let macroStart = Date()
+watcher.send(Watcher.MAct.self, [0, 7, 0, 0])
+watcher.wait(5, "macro 8 never ran") { watcher.messages("MRPr").contains { $0[0] == 1 && $0[3] == 7 } }
+watcher.wait(5, "macro 8 never finished: program \(source(watcher.latest("PrgI"))), wanted \(macroSource)") {
+	source(watcher.latest("PrgI")) == macroSource && watcher.messages("MRPr").last.map { $0[0] == 0 && $0[2] == 0xff } ?? false
+}
+let macroSeconds = Date().timeIntervalSince(macroStart)
+check(macroSeconds > 0.15, "macro with a 5-frame pause ran in \(macroSeconds) s")
+watcher.send(Watcher.CMPr.self, padded([1, 0, 0, 7, 0, 7, 0, 0] + Array("Renamed".utf8)))
+watcher.wait(5, "macro 8 was never renamed") { watcher.messages("MPrp").last.map { macro($0) == (7, true, "Renamed") } ?? false }
+let macroLatecomer = try Watcher()
+macroLatecomer.wait(10, "a new controller didn't get the renamed macro 8") { macroLatecomer.messages("MPrp").contains { macro($0) == (7, true, "Renamed") } }
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, and new controllers get the current state")
 exit(0)
