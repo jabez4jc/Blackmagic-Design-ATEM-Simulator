@@ -111,13 +111,13 @@ final class HyperDecks {
 
 	private func position(_ deck: UInt64) -> Int { state["RXCP", deck].map { frames($0, at: 8, deck) } ?? 0 }
 
-	/// Puts the current clip at `frames` (kept within it), with the timeline time after the clips before it.
+	/// Puts the current clip at `frames` (kept within it). The timeline time is the same, as the recording has it:
+	/// ATEM Software Control shows it as the time elapsed in the clip.
 	private func cue(_ deck: UInt64, to frames: Int) {
-		let clip = clip(deck), at = max(0, min(frames, max(0, duration(deck, clip) - 1)))
-		let before = (0 ..< max(0, clip)).reduce(0) { $0 + duration(deck, $1) }
+		let at = max(0, min(frames, max(0, duration(deck, clip(deck)) - 1)))
 		send(status(deck) {
 			$0.replaceSubrange(8 ..< 13, with: time(at, deck))
-			$0.replaceSubrange(13 ..< 18, with: time(before + at, deck))
+			$0.replaceSubrange(13 ..< 18, with: time(at, deck))
 		})
 	}
 
