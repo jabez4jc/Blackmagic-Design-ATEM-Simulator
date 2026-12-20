@@ -29,7 +29,8 @@ public func simulateSwitcher(
 	savedMacros: URL = StartupState.macrosFolder,
 	onStill: @escaping (Still) -> Void,
 	onPicture: @escaping (SwitcherPicture) -> Void = { _ in },
-	captureProgram: ((_ done: @escaping (_ rgba: Data) -> Void) -> Void)? = nil
+	captureProgram: ((_ done: @escaping (_ rgba: Data) -> Void) -> Void)? = nil,
+	sampleColour: ((_ fill: UInt16, _ box: SwitcherPicture.Sample, _ done: @escaping (_ red: Double, _ green: Double, _ blue: Double) -> Void) -> Void)? = nil
 ) {
 	let startup = StartupState(folder: startupStates, model: model)
 	let recording = startup.load() ?? model.initialState
@@ -43,6 +44,8 @@ public func simulateSwitcher(
 	var transitions: Transitions?
 	var hyperDecks: HyperDecks?
 	var changed: () -> Void = {}
+	// Where each sampling chroma keyer last took its colour from, by mix effect and keyer.
+	var sampled = [[UInt64]: (fill: UInt16, box: SwitcherPicture.Sample)]()
 	changed = {
 		// Setup isn't on the event loop, so the media players start with the first change, which is.
 		if mediaPlayers == nil, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
@@ -51,6 +54,29 @@ public func simulateSwitcher(
 		transitions?.settle()
 		hyperDecks?.programChanged()
 		let picture = SwitcherPicture.of(state)
+		// An advanced chroma key that's sampling takes its key colour from under the box whenever the box or fill changes.
+		if let sampleColour, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
+			for (me, keys) in picture.keys {
+				for (keyer, key) in keys.enumerated() {
+					let index = [UInt64(me), UInt64(keyer)]
+					guard let box = key.sample else { sampled[index] = nil; continue }
+					guard sampled[index]?.fill != key.fill || sampled[index]?.box != box else { continue }
+					sampled[index] = (key.fill, box)
+					sampleColour(key.fill, box) { red, green, blue in
+						loop.execute {
+							let colour = ChromaKey.yCbCr(red: red, green: green, blue: blue)
+							guard let length = state["KACC", index[0], index[1]]?.count, length >= 16 else { return }
+							controllers.send(title: "KACC", data: state.update("KACC", index: index, length: length) {
+								for (at, value) in [(10, colour.y), (12, colour.cb + 0.5), (14, colour.cr + 0.5)] {
+									$0.write(UInt64((min(1, max(0, value)) * 10000).rounded()), at: Slot(at, 2))
+								}
+							})
+							changed()
+						}
+					}
+				}
+			}
+		}
 		updateTally(controllers, state: state, picture: picture)
 		onPicture(picture)
 	}

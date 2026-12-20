@@ -34,7 +34,14 @@ public struct SwitcherPicture {
 		/// How much of a DVE key's box is cut off at each edge (0 … 1), when its mask is on, and its border.
 		public var crop: Crop?
 		public var border: Border?
+		/// How a chroma key keys its fill, the box it's sampling its key colour from while that's shown, and whether
+		/// preview shows the key even when the next transition won't take it on.
+		public var chroma: ChromaKey?
+		public var sample: Sample?
+		public var previewed = false
 	}
+	/// A colour sample box: its centre in screen units (x ±16, y ±9, up positive) and its side as a fraction of the height.
+	public struct Sample: Equatable { public var x: Double, y: Double, size: Double }
 	/// A mask: the edges of the area it lets through, in screen units (x ±16, y ±9, up positive).
 	public struct Mask { public var top: Double, bottom: Double, left: Double, right: Double }
 	/// A crop: how much is cut off at each edge, as a fraction of the picture (0 … 1).
@@ -138,6 +145,7 @@ public struct SwitcherPicture {
 				key.x = (Double(pattern.integer(at: Slot(10, 2))) / 10000 - 0.5) * 32
 				key.y = (0.5 - Double(pattern.integer(at: Slot(12, 2))) / 10000) * 18
 			}
+			if key.type == 1 { Self.addChroma(to: &key, state, [UInt64(me), UInt64(keyer)]) }
 			keys[Int(me), default: []].append(key)
 		}
 		// TrSS: mix effect, style, selection, next style, next selection (bit 0 background, bits 1 … keyers).
@@ -177,6 +185,39 @@ public struct SwitcherPicture {
 }
 
 extension SwitcherPicture {
+	static func addChroma(to key: inout Key, _ state: SwitcherState, _ index: [UInt64]) {
+		// KACk: mix effect, keyer, foreground, background, key edge, spill, flare (0 … 1000), brightness, contrast (-1000 …
+		// 1000), saturation (0 … 2000), red, green, blue (-1000 … 1000). KACC: mix effect, keyer, sampling, preview, the
+		// sample box's x, y (1000 is one unit) and size (10000 is the picture height), then the key colour's Y, Cb and Cr
+		// (10000 is full; Cb and Cr are centred on 5000).
+		if let settings = state["KACk", index[0], index[1]], settings.count >= 24,
+		   let cursor = state["KACC", index[0], index[1]], cursor.count >= 16 {
+			let level = { (at: Int) in Double(settings.integer(at: Slot(at, 2))) / 1000 }
+			let adjustment = { (at: Int) in Double(settings.signed(at: Slot(at, 2))) / 1000 }
+			var chroma = ChromaKey(cb: Double(cursor.integer(at: Slot(12, 2))) / 10000 - 0.5, cr: Double(cursor.integer(at: Slot(14, 2))) / 10000 - 0.5)
+			(chroma.foreground, chroma.background, chroma.edge, chroma.spill, chroma.flare) = (level(2), level(4), level(6), level(8), level(10))
+			(chroma.brightness, chroma.contrast, chroma.saturation) = (adjustment(12), adjustment(14), level(16))
+			(chroma.red, chroma.green, chroma.blue) = (adjustment(18), adjustment(20), adjustment(22))
+			key.chroma = chroma
+			if cursor[2] != 0 {
+				key.sample = Sample(x: Double(cursor.signed(at: Slot(4, 2))) / 1000, y: Double(cursor.signed(at: Slot(6, 2))) / 1000,
+				                    size: Double(cursor.integer(at: Slot(8, 2))) / 10000)
+			}
+			key.previewed = cursor[3] != 0
+		} else if let old = state["KeCk", index[0], index[1]], old.count >= 11 {
+			// The older keyer. KeCk: mix effect, keyer, hue (tenths of a degree), gain, Y suppress, lift (0 … 1000), narrow.
+			// ponytail: the hue is taken as an HSB hue, gain as the background level and lift as the foreground level.
+			let hue = Double(old.integer(at: Slot(2, 2))) / 600
+			let part = { (shift: Double) in min(1, max(0, abs((hue + shift).truncatingRemainder(dividingBy: 6) - 3) - 1)) }
+			let colour = ChromaKey.yCbCr(red: part(0), green: part(4), blue: part(2))
+			var chroma = ChromaKey(cb: colour.cb, cr: colour.cr)
+			chroma.background = Double(old.integer(at: Slot(4, 2))) / 1000
+			chroma.foreground = Double(old.integer(at: Slot(8, 2))) / 1000
+			chroma.edge = old[10] != 0 ? 0 : 0.5
+			key.chroma = chroma
+		}
+	}
+
 	/// Top, bottom, left and right edges (Int16, 1000 is one unit) at `offset`.
 	static func mask(_ data: [UInt8], at offset: Int) -> Mask {
 		let edge = { (i: Int) in Double(data.signed(at: Slot(offset + i * 2, 2))) / 1000 }

@@ -222,6 +222,11 @@ final class SimulatorModel: ObservableObject {
 					Task { @MainActor in self.picture = picture }
 				}, captureProgram: { done in
 					Task { @MainActor in done(self.renderProgram()) }
+				}, sampleColour: { fill, box, done in
+					Task { @MainActor in
+						let painter = MultiviewPainter(picture: self.picture, stills: self.stills, time: Date().timeIntervalSinceReferenceDate, frames: self.feeds.frames, clips: self.clips)
+						if let colour = painter.averageColour(of: fill, in: box) { done(colour.red, colour.green, colour.blue) }
+					}
 				})
 			}
 			self.switcher = switcher
@@ -240,7 +245,8 @@ final class SimulatorModel: ObservableObject {
 				}
 			}
 		} else {
-			switcher?.channel.whenSuccess { $0.close(promise: nil) }
+			// Wait until the socket is closed, so that a restart can bind UDP 9910 again.
+			try? switcher?.channel.wait().close().wait()
 			switcher = nil
 			advertisement = nil
 			isOn = false

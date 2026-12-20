@@ -156,8 +156,14 @@ struct MultiviewPainter {
 		guard let preview = picture.preview[me] else { return }
 		draw(preview, in: rect, context: &context, depth: depth + 1)
 		let next = picture.nextKeys[me] ?? 0
-		for (keyer, key) in (picture.keys[me] ?? []).enumerated() where key.onAir != (next & (1 << keyer) != 0) {
+		for (keyer, key) in (picture.keys[me] ?? []).enumerated() where key.previewed || key.onAir != (next & (1 << keyer) != 0) {
 			drawKey(key, in: rect, context: &context, depth: depth)
+		}
+		// While a chroma key samples its colour, preview shows its fill with the sample box on it.
+		for key in picture.keys[me] ?? [] {
+			guard let box = key.sample else { continue }
+			draw(key.fill, in: rect, context: &context, depth: depth + 1)
+			context.stroke(Path(place(box, in: rect)), with: .color(.white), lineWidth: max(1, rect.width / 300))
 		}
 	}
 
@@ -183,8 +189,44 @@ struct MultiviewPainter {
 			masked.clip(to: Path(ellipseIn: place(x: key.x, y: key.y, width: key.width, height: key.width * 16 / 9, in: rect)))
 			draw(key.fill, in: rect, context: &masked, depth: depth + 1)
 		default:
-			drawKeyed(key.fill, in: rect, context: &masked, depth: depth)
+			if key.type == 1, let chroma = key.chroma {
+				guard let keyed = raster(key.fill, depth: depth + 1).flatMap({ chroma.keyed($0) }) else { return }
+				masked.draw(Image(decorative: keyed, scale: 1), in: rect)
+			} else {
+				drawKeyed(key.fill, in: rect, context: &masked, depth: depth)
+			}
 		}
+	}
+
+	/// What `source` carries as an image, for keying and sampling.
+	private func raster(_ source: UInt16, depth: Int = 0) -> CGImage? {
+		MainActor.assumeIsolated {
+			let renderer = ImageRenderer(content: Canvas { context, size in draw(source, in: CGRect(origin: .zero, size: size), context: &context, depth: depth) }
+				.frame(width: 640, height: 360))
+			renderer.scale = 1
+			return renderer.cgImage
+		}
+	}
+
+	/// The average colour (RGB, 0 … 1) of `source` under a chroma key's sample box.
+	func averageColour(of source: UInt16, in box: SwitcherPicture.Sample) -> (red: Double, green: Double, blue: Double)? {
+		guard let image = raster(source) else { return nil }
+		let area = place(box, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+			.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height)).integral
+		guard let cropped = image.cropping(to: area) else { return nil }
+		// Drawn into a single pixel, which averages the box.
+		var pixel = [UInt8](repeating: 0, count: 4)
+		pixel.withUnsafeMutableBytes { buffer in
+			let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+			                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+			context?.interpolationQuality = .medium
+			context?.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+		}
+		return (Double(pixel[0]) / 255, Double(pixel[1]) / 255, Double(pixel[2]) / 255)
+	}
+
+	private func place(_ box: SwitcherPicture.Sample, in rect: CGRect) -> CGRect {
+		place(x: box.x, y: box.y, width: box.size * rect.height / rect.width, height: box.size, in: rect)
 	}
 
 	/// The area a mask lets through: its edges are in screen units (x ±16, y ±9, up positive).
@@ -263,6 +305,7 @@ struct MultiviewPainter {
 	private func colourBars(in rect: CGRect, context: inout GraphicsContext) {
 		let bars: [Color] = [.white, .yellow, .cyan, .green, Color(red: 1, green: 0, blue: 1), .red, .blue]
 		let width = rect.width / Double(bars.count)
+		context.fill(Path(rect), with: .color(.black))  // 75% bars, which nothing behind shows through
 		for (i, colour) in bars.enumerated() {
 			context.fill(Path(CGRect(x: rect.minX + Double(i) * width, y: rect.minY, width: width + 1, height: rect.height)), with: .color(colour.opacity(0.75)))
 		}
