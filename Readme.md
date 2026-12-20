@@ -90,7 +90,7 @@ Each model starts from the multiview settings in its recording, and replies use 
 - Macros recorded in the simulator are lost when it quits, and ATEM Software Control can't export or import them, because the macro file transfer isn't simulated.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
-- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and audio meters from its Audio page, both Fairlight and the classic mixer (Television Studio HD).
+- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and audio meters from its Audio page, both Fairlight and the classic mixer (Television Studio HD). Its Camera page shows the simulated cameras and follows camera control changes made by another controller.
 
 ## Checking the simulator
 
