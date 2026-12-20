@@ -1,5 +1,6 @@
 import Atem
 import Foundation
+import NIOCore
 import NIOPosix
 
 /// A still, or a frame of a clip, that a controller uploaded into the media pool (or the switcher captured), decoded to
@@ -30,7 +31,15 @@ public func simulateSwitcher(
 	let state = SwitcherState(recording: model.initialState, protocolVersion: model.protocolNumber)
 	assert(state.packets == model.initialState, "the untouched state must replay the recording byte for byte")
 	controllers.sendOnConnect { state.packets }
-	let changed = { onPicture(SwitcherPicture.of(state)) }
+	var mediaPlayers: RepeatedTask?
+	var changed: () -> Void = {}
+	changed = {
+		// Setup isn't on the event loop, so the media players start with the first change, which is.
+		if mediaPlayers == nil, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
+			mediaPlayers = simulateMediaPlayers(controllers, state: state, frameRate: model.frameRate, on: loop, onChange: changed)
+		}
+		onPicture(SwitcherPicture.of(state))
+	}
 	changed()
 	simulateSettings(controllers, state: state, onChange: changed)
 	simulateMultiview(controllers, state: state, onChange: changed)
@@ -113,6 +122,35 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 			$0[1] = 1
 			$0.replaceSubrange(2 ..< 68, with: data[2 ..< 68])
 		})
+	}
+}
+
+/// Media players playing a clip advance a frame each frame, then loop or stop at its last frame, and tell controllers.
+/// RCPS: player, playing, loop, at beginning, clip frame (UInt16). MPCE: player, type (2 clip), still, clip.
+/// MPCS: clip, used, name (64), frame count (UInt16).
+func simulateMediaPlayers(_ controllers: SwitcherConnections, state: SwitcherState, frameRate: Double,
+                          on loop: EventLoop, onChange: @escaping () -> Void) -> RepeatedTask {
+	let frame = TimeAmount.nanoseconds(Int64(1_000_000_000 / frameRate))
+	return loop.scheduleRepeatedTask(initialDelay: frame, delay: frame) { _ in
+		var changed = false
+		for status in state.all("RCPS") where status.count >= 6 && status[1] != 0 {
+			let player = UInt64(status[0])
+			guard let source = state["MPCE", player], source.count >= 4, source[1] == 2,
+				  let clip = state["MPCS", UInt64(source[3])], clip.count >= 68 else { continue }
+			let count = Int(clip.integer(at: Slot(66, 2)))
+			var next = Int(status.integer(at: Slot(4, 2))) + 1
+			var playing = true
+			if next >= count {
+				if status[2] != 0 { next = 0 } else { (next, playing) = (max(0, count - 1), false) }
+			}
+			controllers.send(title: "RCPS", data: state.update("RCPS", index: [player], length: 8) {
+				$0[1] = playing ? 1 : 0
+				$0[3] = next == 0 ? 1 : 0
+				$0.write(UInt64(next), at: Slot(4, 2))
+			})
+			changed = true
+		}
+		if changed { onChange() }
 	}
 }
 

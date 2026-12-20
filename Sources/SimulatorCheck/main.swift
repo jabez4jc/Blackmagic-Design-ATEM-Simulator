@@ -316,5 +316,18 @@ watcher.wait(5, "clip 1 was never named") {
 }
 check(downloadFrame(store: 1, slot: 1) == clipFrames[1], "downloaded clip frame 2 isn't the uploaded one")
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named and downloaded, and new controllers get the current state")
+// Media player 1 plays the clip: RCPS advances a frame each frame, then stops on the last one, or loops to the first.
+// MPSS: mask, player, type (2 clip), still, clip. SCPS: mask, player, playing, loop, at beginning, -, frame (UInt16).
+watcher.send(Watcher.MPSS.self, [0x05, 0, 2, 0, 0, 0, 0, 0])
+watcher.send(Watcher.SCPS.self, [0x0f, 0, 1, 0, 1, 0, 0, 0])
+watcher.wait(5, "media player 1 never stopped on the clip's last frame") {
+	watcher.messages("RCPS").last.map { $0[0] == 0 && $0[1] == 0 && $0[4] == 0 && $0[5] == 2 } ?? false
+}
+watcher.send(Watcher.SCPS.self, [0x0f, 0, 1, 1, 1, 0, 0, 0])
+watcher.wait(5, "media player 1 never looped the clip") {
+	watcher.messages("RCPS").filter { $0[0] == 0 && $0[1] == 1 }.map { $0[5] }.drop { $0 != 2 }.contains(0)
+}
+watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
 exit(0)

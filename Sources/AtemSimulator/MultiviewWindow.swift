@@ -235,9 +235,9 @@ struct MultiviewPainter {
 	/// A media player shows the still it's set to when it was uploaded here; otherwise a panel naming it.
 	private func mediaPlayer(_ player: Int, key: Bool, in rect: CGRect, context: inout GraphicsContext) {
 		if !key, let playing = picture.mediaPlayerClips[player], let frames = clips[playing.clip], !frames.isEmpty {
-			// Plays at 25 frames a second while playing; otherwise holds the current frame.
+			// The player's current frame, which the switcher advances while it plays.
 			let order = frames.keys.sorted()
-			let frame = playing.playing ? order[Int(time * 25) % order.count] : order[min(playing.frame, order.count - 1)]
+			let frame = order[min(playing.frame, order.count - 1)]
 			let image = frames[frame]!
 			context.fill(Path(rect), with: .color(.black))
 			let scale = min(rect.width / image.size.width, rect.height / image.size.height)
