@@ -142,6 +142,7 @@ struct MultiviewPainter {
 			for key in picture.downstreamKeys where key.amount > 0 {
 				var layer = context
 				layer.opacity = key.amount
+				if let mask = key.mask { layer.clip(to: Path(area(mask, in: rect))) }
 				drawKeyed(key.fill, in: rect, context: &layer, depth: depth)
 			}
 		}
@@ -160,22 +161,55 @@ struct MultiviewPainter {
 		}
 	}
 
-	/// A DVE key sits in its box; a pattern key shows its fill through an ellipse; luma and chroma keys are keyed fills.
+	/// A DVE key sits in its box, cut by its mask, with its border (or a thin outline when it has none); a pattern key
+	/// shows its fill through an ellipse; luma and chroma keys are keyed fills. Luma, chroma and pattern keys show only
+	/// inside their mask when it's on.
 	private func drawKey(_ key: SwitcherPicture.Key, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
+		var masked = context
+		if let mask = key.mask { masked.clip(to: Path(area(mask, in: rect))) }
 		switch key.type {
 		case 3:
 			let box = place(x: key.x, y: key.y, width: key.width, height: key.height, in: rect)
+			let visible = cropped(box, by: key.crop)
 			var layer = context
-			layer.clip(to: Path(box))
+			layer.clip(to: Path(visible))
 			draw(key.fill, in: box, context: &layer, depth: depth + 1)
-			context.stroke(Path(box), with: .color(.white.opacity(0.8)), lineWidth: max(1, rect.width / 400))
+			if let border = key.border {
+				drawBorder(border, around: visible, height: rect.height, context: &context)
+			} else {
+				context.stroke(Path(visible), with: .color(.white.opacity(0.8)), lineWidth: max(1, rect.width / 400))
+			}
 		case 2:
-			var layer = context
-			layer.clip(to: Path(ellipseIn: place(x: key.x, y: key.y, width: key.width, height: key.width * 16 / 9, in: rect)))
-			draw(key.fill, in: rect, context: &layer, depth: depth + 1)
+			masked.clip(to: Path(ellipseIn: place(x: key.x, y: key.y, width: key.width, height: key.width * 16 / 9, in: rect)))
+			draw(key.fill, in: rect, context: &masked, depth: depth + 1)
 		default:
-			drawKeyed(key.fill, in: rect, context: &context, depth: depth)
+			drawKeyed(key.fill, in: rect, context: &masked, depth: depth)
 		}
+	}
+
+	/// The area a mask lets through: its edges are in screen units (x ±16, y ±9, up positive).
+	private func area(_ mask: SwitcherPicture.Mask, in rect: CGRect) -> CGRect {
+		let x = { (edge: Double) in rect.midX + edge / 16 * rect.width / 2 }
+		let y = { (edge: Double) in rect.midY - edge / 9 * rect.height / 2 }
+		return CGRect(x: x(min(mask.left, mask.right)), y: y(max(mask.top, mask.bottom)),
+		              width: abs(x(mask.right) - x(mask.left)), height: abs(y(mask.bottom) - y(mask.top)))
+	}
+
+	/// `frame` with a crop's share of it cut off each edge.
+	private func cropped(_ frame: CGRect, by crop: SwitcherPicture.Crop?) -> CGRect {
+		guard let crop else { return frame }
+		let left = frame.width * crop.left, top = frame.height * crop.top
+		return CGRect(x: frame.minX + left, y: frame.minY + top,
+		              width: max(0, frame.width - left - frame.width * crop.right), height: max(0, frame.height - top - frame.height * crop.bottom))
+	}
+
+	/// A border's outer part outside `visible` and inner part inside it, in its colour. Widths are fractions of `height`.
+	private func drawBorder(_ border: SwitcherPicture.Border, around visible: CGRect, height: Double, context: inout GraphicsContext) {
+		let colour = Color(hue: border.hue, saturation: border.saturation, brightness: border.luma).opacity(border.opacity)
+		let (outer, inner) = (border.outer * height, border.inner * height)
+		var ring = Path(visible.insetBy(dx: -outer, dy: -outer))
+		ring.addRect(visible.insetBy(dx: min(inner, visible.width / 2), dy: min(inner, visible.height / 2)))
+		context.fill(ring, with: .color(colour), style: FillStyle(eoFill: true))
 	}
 
 	/// A keyed fill: a still uploaded to the simulator shows through its own transparency. Test pictures have no key
@@ -203,9 +237,11 @@ struct MultiviewPainter {
 		if !superSource.artInFront { draw(superSource.art, in: rect, context: &context, depth: depth + 1) } else { context.fill(Path(rect), with: .color(.black)) }
 		for box in superSource.boxes {
 			let frame = place(x: box.x, y: box.y, width: box.size, height: box.size, in: rect)
+			let visible = cropped(frame, by: box.crop)
 			var layer = context
-			layer.clip(to: Path(frame))
+			layer.clip(to: Path(visible))
 			draw(box.source, in: frame, context: &layer, depth: depth + 1)
+			if let border = superSource.border { drawBorder(border, around: visible, height: rect.height, context: &context) }
 		}
 		if superSource.artInFront { drawKeyed(superSource.art, in: rect, context: &context, depth: depth) }
 	}

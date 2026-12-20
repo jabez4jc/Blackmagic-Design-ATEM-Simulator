@@ -29,18 +29,32 @@ public struct SwitcherPicture {
 	public struct Key {
 		public var type: UInt8, fill: UInt16, cut: UInt16, onAir: Bool
 		public var x = 0.0, y = 0.0, width = 1.0, height = 1.0
+		/// The area a luma, chroma or pattern key shows through, when its mask is on.
+		public var mask: Mask?
+		/// How much of a DVE key's box is cut off at each edge (0 … 1), when its mask is on, and its border.
+		public var crop: Crop?
+		public var border: Border?
+	}
+	/// A mask: the edges of the area it lets through, in screen units (x ±16, y ±9, up positive).
+	public struct Mask { public var top: Double, bottom: Double, left: Double, right: Double }
+	/// A crop: how much is cut off at each edge, as a fraction of the picture (0 … 1).
+	public struct Crop { public var top: Double, bottom: Double, left: Double, right: Double }
+	/// A border: outer and inner widths (as a fraction of the picture height), colour and opacity (0 … 1).
+	public struct Border {
+		public var outer: Double, inner: Double, hue: Double, saturation: Double, luma: Double, opacity: Double
 	}
 	/// Upstream keyers by mix effect, in keyer order.
 	public var keys = [Int: [Key]]()
 	/// The keyers the next transition takes on or off (bit n is keyer n), by mix effect, for what preview shows.
 	public var nextKeys = [Int: UInt8]()
 	/// A downstream keyer: fill and key sources and how much it's on (0 … 1, part way during its transition).
-	public struct DownstreamKey { public var fill: UInt16, cut: UInt16, amount: Double }
+	public struct DownstreamKey { public var fill: UInt16, cut: UInt16, amount: Double, mask: Mask? = nil }
 	public var downstreamKeys = [DownstreamKey]()
 	/// A SuperSource box: source, centre in screen units (x ±16, y ±9, up positive) and size (1 is full screen).
-	public struct Box { public var source: UInt16, x: Double, y: Double, size: Double }
-	/// SuperSources by index: art fill, whether art is in front of the boxes, and the enabled boxes in order.
-	public var superSources = [Int: (art: UInt16, artInFront: Bool, boxes: [Box])]()
+	public struct Box { public var source: UInt16, x: Double, y: Double, size: Double, crop: Crop? = nil }
+	/// SuperSources by index: art fill, whether art is in front of the boxes, the enabled boxes in order, and the boxes'
+	/// border when it's on.
+	public var superSources = [Int: (art: UInt16, artInFront: Bool, boxes: [Box], border: Border?)]()
 
 	public init() {}
 
@@ -99,12 +113,23 @@ public struct SwitcherPicture {
 			let (me, keyer) = (properties[0], properties[1])
 			var key = Key(type: properties[2], fill: UInt16(properties.integer(at: Slot(6, 2))), cut: UInt16(properties.integer(at: Slot(8, 2))),
 			              onAir: state["KeOn", UInt64(me), UInt64(keyer)].map { $0.count > 2 && $0[2] != 0 } ?? false)
-			// KeDV: mix effect, keyer, -, -, size x, size y (UInt32, 1000 is full), position x, y (Int32, 1000 is one unit).
+			// KeBP (on): mask on at 10, then its top, bottom, left and right (Int16, 1000 is one unit).
+			if properties.count >= 20, properties[10] != 0 { key.mask = Self.mask(properties, at: 12) }
+			// KeDV: mix effect, keyer, -, -, size x, size y (UInt32, 1000 is full), position x, y (Int32, 1000 is one unit),
+			// rotation, border on, shadow on, bevel, -, outer and inner width (UInt16, 100 is one unit), outer, inner and
+			// bevel softness, bevel position, opacity (0 … 100), -, hue (tenths of a degree), saturation and luma (0 … 1000),
+			// light source, mask on at 47, then how much is cut off its top, bottom, left and right (UInt16, 1000 is one
+			// unit of the full picture: 18 top to bottom, 32 across).
 			if key.type == 3, let dve = state["KeDV", UInt64(me), UInt64(keyer)], dve.count >= 20 {
 				key.width = Double(dve.integer(at: Slot(4, 4))) / 1000
 				key.height = Double(dve.integer(at: Slot(8, 4))) / 1000
 				key.x = Double(dve.signed(at: Slot(12, 4))) / 1000
 				key.y = Double(dve.signed(at: Slot(16, 4))) / 1000
+				key.mask = nil
+				if dve.count >= 56, dve[47] != 0 { key.crop = Self.crop(dve, at: 48) }
+				if dve.count >= 44, dve[24] != 0 {
+					key.border = Self.border(dve, widths: 28, opacity: Double(min(100, dve[36])) / 100, colour: 38)
+				}
 			}
 			// KePt: mix effect, keyer, style, -, size, symmetry, softness, position x, y (UInt16, 0 … 10000).
 			if key.type == 2, let pattern = state["KePt", UInt64(me), UInt64(keyer)], pattern.count >= 14 {
@@ -127,18 +152,49 @@ public struct SwitcherPicture {
 				let done = 1 - min(1, Double(status[5]) / rate)
 				amount = status[4] != 0 ? done : 1 - done
 			}
-			downstreamKeys.append(DownstreamKey(fill: UInt16(sources.integer(at: Slot(2, 2))), cut: UInt16(sources.integer(at: Slot(4, 2))), amount: amount))
+			// DskP: keyer, tie, rate, pre-multiplied, clip, gain, invert, mask on at 9, then its top, bottom, left and right.
+			let properties = state["DskP", keyer] ?? []
+			let mask = properties.count >= 18 && properties[9] != 0 ? Self.mask(properties, at: 10) : nil
+			downstreamKeys.append(DownstreamKey(fill: UInt16(sources.integer(at: Slot(2, 2))), cut: UInt16(sources.integer(at: Slot(4, 2))),
+			                                    amount: amount, mask: mask))
 		}
 		// SSrc: SuperSource, -, art fill, art key (UInt16), art option (0 behind, 1 in front).
 		for properties in state.all("SSrc") where properties.count >= 7 {
 			let id = Int(properties[0])
-			// SSBP: SuperSource, box, enabled, -, source (UInt16), x, y (Int16, 100 is one unit), size (UInt16, 1000 is full).
+			// SSBP: SuperSource, box, enabled, -, source (UInt16), x, y (Int16, 100 is one unit), size (UInt16, 1000 is full),
+			// cropped, -, then how much is cut off its top, bottom, left and right (UInt16, 1000 is one unit of the source).
 			let boxes = state.all("SSBP").filter { $0.count >= 12 && Int($0[0]) == id && $0[2] != 0 }.map {
 				Box(source: UInt16($0.integer(at: Slot(4, 2))), x: Double($0.signed(at: Slot(6, 2))) / 100,
-				    y: Double($0.signed(at: Slot(8, 2))) / 100, size: Double($0.integer(at: Slot(10, 2))) / 1000)
+				    y: Double($0.signed(at: Slot(8, 2))) / 100, size: Double($0.integer(at: Slot(10, 2))) / 1000,
+				    crop: $0.count >= 22 && $0[12] != 0 ? Self.crop($0, at: 14) : nil)
 			}
-			superSources[id] = (UInt16(properties.integer(at: Slot(2, 2))), properties[6] != 0, boxes)
+			// SSBd: SuperSource, border on, bevel, -, outer and inner width (UInt16, 100 is one unit), softness …, hue,
+			// saturation, luma at 12.
+			let border = state["SSBd", UInt64(id)].flatMap { $0.count >= 18 && $0[1] != 0 ? Self.border($0, widths: 4, opacity: 1, colour: 12) : nil }
+			superSources[id] = (UInt16(properties.integer(at: Slot(2, 2))), properties[6] != 0, boxes, border)
 		}
+	}
+}
+
+extension SwitcherPicture {
+	/// Top, bottom, left and right edges (Int16, 1000 is one unit) at `offset`.
+	static func mask(_ data: [UInt8], at offset: Int) -> Mask {
+		let edge = { (i: Int) in Double(data.signed(at: Slot(offset + i * 2, 2))) / 1000 }
+		return Mask(top: edge(0), bottom: edge(1), left: edge(2), right: edge(3))
+	}
+
+	/// How much is cut off the top, bottom, left and right (UInt16, 1000 is one unit; the picture is 18 by 32) at `offset`.
+	static func crop(_ data: [UInt8], at offset: Int) -> Crop {
+		let edge = { (i: Int, units: Double) in min(1, Double(data.integer(at: Slot(offset + i * 2, 2))) / 1000 / units) }
+		return Crop(top: edge(0, 18), bottom: edge(1, 18), left: edge(2, 32), right: edge(3, 32))
+	}
+
+	/// Outer and inner widths (UInt16, 100 is one unit of 18 top to bottom) at `widths`; hue (tenths of a degree),
+	/// saturation and luma (0 … 1000) at `colour`.
+	static func border(_ data: [UInt8], widths: Int, opacity: Double, colour: Int) -> Border {
+		let width = { (i: Int) in Double(data.integer(at: Slot(widths + i * 2, 2))) / 100 / 18 }
+		let value = { (i: Int) in Double(data.integer(at: Slot(colour + i * 2, 2))) }
+		return Border(outer: width(0), inner: width(1), hue: value(0) / 3600, saturation: value(1) / 1000, luma: value(2) / 1000, opacity: opacity)
 	}
 }
 

@@ -39,8 +39,12 @@ var recordedOverlay: [UInt8]?, changedOverlay: [UInt8]?
 
 // Startup states go in a folder of the check's own, so one saved in the app doesn't change what the check sees.
 let startupStates = FileManager.default.temporaryDirectory.appending(path: "SimulatorCheck-\(ProcessInfo.processInfo.processIdentifier)")
+// What a multiview would draw now, written on the switcher's event loop.
+let pictureLock = NSLock()
+var latestPicture = SwitcherPicture()
 let switcher = Switcher(initialState: model.initialState) {
-	simulateSwitcher($0, model: model, startupStates: startupStates, savedMacros: startupStates.appending(path: "Macros")) { still = $0; received.signal() }
+	simulateSwitcher($0, model: model, startupStates: startupStates, savedMacros: startupStates.appending(path: "Macros"),
+	                 onStill: { still = $0; received.signal() }, onPicture: { picture in pictureLock.withLock { latestPicture = picture } })
 }
 _ = try switcher.channel.wait()
 
@@ -510,6 +514,14 @@ watcher.wait(5, "media player 1 never looped the clip") {
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
 
+// The media pool split gives clip 1 50 frames: frame 51 is refused (FTDE: transfer, error 2), and shrinking clip 1 to 2
+// frames clears its 3.
+watcher.uploadClipFrame(clip: 0, frame: 50, data: clipFrames[0], uncompressedSize: UInt32(1920 * 1080 * 4))
+watcher.wait(10, "clip 1 frame 51 wasn't refused") { watcher.messages("FTDE").contains { $0[2] == 2 } }
+check(!watcher.messages("MPfe").contains { $0[0] == 1 && $0[3] == 50 }, "clip 1 frame 51 was stored")
+watcher.send(Watcher.CMPS.self, [0, 2, 0, 100, 0, 0, 0, 0])
+watcher.wait(5, "shrinking clip 1 to 2 frames didn't clear it") { watcher.messages("MPCS").last { $0[0] == 0 }.map { $0[1] == 0 } ?? false }
+
 // Clear the media pool: every still and the clip.
 watcher.send(Watcher.CLMP.self, [])
 watcher.wait(5, "the media pool was never cleared") {
@@ -536,5 +548,29 @@ watcher.wait(5, "HyperDeck 1 never rolled when its input went to program") {
 watcher.send(Watcher.CXCP.self, [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 watcher.wait(5, "HyperDeck 1 never stopped") { watcher.messages("RXCP").last { $0[1] == 0 }?[2] == 1 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
+// What the multiview draws of masks, crops and borders: a luma key's and a downstream key's mask, a DVE key's crop and
+// dark red border, and SuperSource box 1's crop and the boxes' cyan border.
+watcher.send(Watcher.CKMs.self, [0x1f, 0, 0, 1, 0, 0, 0xdc, 0xd8, 0xc1, 0x80, 0xf0, 0x60])
+watcher.send(Watcher.CDsM.self, [0x1f, 0, 1, 0, 0, 0, 0xdc, 0xd8, 0, 0, 0x3e, 0x80])
+watcher.send(Watcher.CKTp.self, [1, 0, 1, 3, 0, 0, 0, 0])
+var dve: [UInt8] = [0x03, 0xff, 0xff, 0xff, 0, 1] + [UInt8](repeating: 0, count: 58)
+dve.replaceSubrange(8 ..< 16, with: [0, 0, 1, 0xf4, 0, 0, 1, 0xf4])  // half size
+dve[28] = 1; dve[33] = 50; dve[40] = 100; dve.replaceSubrange(44 ..< 48, with: [3, 0xe8, 1, 0xf4])
+dve[51] = 1; dve.replaceSubrange(52 ..< 58, with: [7, 0xd0, 0, 0, 0x0f, 0xa0])  // top 2000, left 4000
+watcher.send(Watcher.CKDV.self, dve)
+watcher.send(Watcher.CSBP.self, [1, 0x61, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0x0b, 0xb8, 0, 0, 0x17, 0x70, 0, 0])
+watcher.send(Watcher.CSBd.self, [7, 5, 0, 1, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 7, 8, 3, 0xe8, 1, 0xf4, 0, 0, 0, 0])
+func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 0.001 } ?? false }
+watcher.wait(5, "the picture never had the masks, crops and borders") {
+	let picture = pictureLock.withLock { latestPicture }
+	guard let keys = picture.keys[0], keys.count > 1, let superSource = picture.superSources[0], let box = superSource.boxes.first else { return false }
+	return near(keys[0].mask?.bottom, -9) && near(keys[0].mask?.left, -16) && near(keys[0].mask?.right, -4)
+		&& near(picture.downstreamKeys.first?.mask?.right, 16)
+		&& near(keys[1].crop?.top, 2.0 / 18) && near(keys[1].crop?.left, 4.0 / 32)
+		&& near(keys[1].border?.outer, 0.5 / 18) && near(keys[1].border?.luma, 0.5)
+		&& near(box.crop?.top, 3.0 / 18) && near(box.crop?.left, 6.0 / 32)
+		&& near(superSource.border?.hue, 0.5) && near(superSource.border?.outer, 0.5 / 18)
+}
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
 exit(0)

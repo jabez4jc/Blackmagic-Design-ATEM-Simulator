@@ -154,17 +154,19 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 		}
 		for clip in state.all("MPCS") where clip.count >= 2 && clip[1] != 0 { clear(clip: clip[0]) }
 	}
-	// SMPC: mask, clip, name (64), frame count (UInt16) → MPCS.
+	// SMPC: mask, clip, name (64), frame count (UInt16) → MPCS. A frame count over the clip's share of the media pool
+	// split (MPSp) is refused.
 	controllers.when(title: "SMPC") { data, _ in
 		let data = Array(data)
-		guard data.count >= 68, state["MPCS", UInt64(data[1])] != nil else { return }
+		guard data.count >= 68, state["MPCS", UInt64(data[1])] != nil,
+			  data.integer(at: Slot(66, 2)) <= UInt64(clipLength(state, clip: Int(data[1])) ?? .max) else { return }
 		controllers.send(title: "MPCS", data: state.update("MPCS", index: [UInt64(data[1])], length: 68) {
 			$0[1] = 1
 			$0.replaceSubrange(2 ..< 68, with: data[2 ..< 68])
 		})
 	}
 	// CMPS: frames for clips 1 to 4 (UInt16 each) → MPSp: the same, then the frames left unassigned (UInt16). The total
-	// stays the recording's; a split that doesn't fit is refused.
+	// stays the recording's; a split that doesn't fit is refused. A clip left shorter than its frames is cleared.
 	controllers.when(title: "CMPS") { data, _ in
 		let data = Array(data)
 		guard data.count >= 8, let current = state["MPSp"], current.count >= 10 else { return }
@@ -175,7 +177,16 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 			$0.replaceSubrange(0 ..< 8, with: data[0 ..< 8])
 			$0.write(UInt64(total - frames(data)), at: Slot(8, 2))
 		})
+		for clip in state.all("MPCS") where clip.count >= 68 && clip[1] != 0 && clip.integer(at: Slot(66, 2)) > data.integer(at: Slot(Int(clip[0]) * 2, 2)) {
+			clear(clip: clip[0])
+		}
 	}
+}
+
+/// The frames the media pool split (MPSp: frames for clips 1 to 4, UInt16 each) gives a clip; nil when there's no split.
+func clipLength(_ state: SwitcherState, clip: Int) -> Int? {
+	guard (0 ..< 4).contains(clip), let split = state["MPSp"], split.count >= clip * 2 + 2 else { return nil }
+	return Int(split.integer(at: Slot(clip * 2, 2)))
 }
 
 /// Tally from M/E 1, as a switcher's tally output gives it. Program: its program source, preview too during a transition,
@@ -314,7 +325,13 @@ final class StillUploads {
 		if start.store == Self.macroStore {
 			guard start.mode == .writeMacro else { return }
 		} else {
-			guard start.mode == .write || start.mode == .write2, start.store == 0 || state["MPCS", UInt64(start.store - 1)] != nil else { return }
+			// A clip frame past the clip's share of the media pool split is refused, as is anything else not uploadable.
+			let clip = Int(start.store) - 1, frame = Int(start.frameNumber)
+			guard start.mode == .write || start.mode == .write2, clip < 0 || state["MPCS", UInt64(clip)] != nil,
+				  clip < 0 || frame < clipLength(state, clip: clip) ?? .max else {
+				// FTDE: transfer ID (UInt16), error (2: not found).
+				return connection.send(title: "FTDE", data: [UInt8(start.transferID >> 8), UInt8(start.transferID & 0xff), 2, 0])
+			}
 		}
 		uploads[start.transferID] = Upload(start: start)
 		requestChunks(start.transferID, from: connection)
