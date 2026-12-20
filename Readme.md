@@ -77,8 +77,6 @@ Stills are decoded as 10-bit BT.709 studio-range YUV, the format ATEM uses.
 
 ATEM Software Control downloads each still, and the middle frame of each clip, to draw the Media page thumbnails. An uploaded still comes back exactly as it was sent. The recordings list stills and clips by name only, without image data, so those thumbnails are plain colour placeholders.
 
-Uploading clips and clearing slots aren't supported.
-
 ## Multiview
 
 Change multiview settings in ATEM Software Control. The simulator applies each change and sends the new state to every connected controller, as a real switcher does. The **Multiview** section of the simulator window shows each multiview's layout, whether program and preview are swapped, and the source in each window.
@@ -94,7 +92,7 @@ Each model starts from the multiview settings in its recording, and replies use 
 - The simulator sends no video over the network; its pictures are only drawn in the multiview window. Keys are approximations (see Multiview), and borders, shadows, masks, crops and DVE rotation aren't drawn.
 - Changes last until the simulator restarts, unless saved as the startup state. Macro steps, uploaded stills and clips aren't part of the startup state.
 - Changing the video mode changes only the mode controllers see: the simulator keeps drawing at the recording's size and frame rate. The media pool split changes the clip lengths controllers see, but clip uploads aren't limited to them.
-- Macros are lost when the simulator quits. Only the common macro steps listed above are read and written: other steps in an uploaded macro don't run, and other commands recorded in the simulator run but are left out of its download.
+- Macros are kept through restarts, one file a model in `~/Library/Application Support/AtemSimulator/Macros`, as a switcher keeps them; commands recorded in the simulator that the macro file format doesn't cover are lost then. Only the common macro steps listed above are read and written: other steps in an uploaded macro don't run, and other commands recorded in the simulator run but are left out of its download.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
 - Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and audio meters from its Audio page, both Fairlight and the classic mixer (Television Studio HD). Its Camera page shows the simulated cameras and follows camera control changes made by another controller. Recording (REC and STOP) and streaming (ON AIR and OFF) have been run from its Output panel on the Mini Extreme ISO. Its HyperDeck panel (on the Mini Extreme ISO G2) lists the deck's clips and shows the clip's length, time elapsed and time remaining; Play, Stop and Next Clip work from it. Save Startup State and Clear Startup State have been used from its File menu, and the saved state came back after restarting both apps. Macros recorded in the simulator with every common step were saved with File › Save As and showed every step; edited and restored with File › Restore, it ran in the simulator.

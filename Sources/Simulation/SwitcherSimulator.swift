@@ -21,11 +21,12 @@ public struct Still {
 /// Answers ATEM Software Control the way the chosen switcher model would: settings commands change the switcher state
 /// (starting as the model's recording) and are broadcast back, transitions run frame by frame, stills can be uploaded
 /// and downloaded, and controllers that connect later get the current state. A startup state saved in `startupStates`
-/// replaces the recording.
+/// replaces the recording. Macros are kept in `savedMacros`, one file a model, through restarts.
 public func simulateSwitcher(
 	_ controllers: SwitcherConnections,
 	model: SwitcherModel,
 	startupStates: URL = StartupState.defaultFolder,
+	savedMacros: URL = StartupState.macrosFolder,
 	onStill: @escaping (Still) -> Void,
 	onPicture: @escaping (SwitcherPicture) -> Void = { _ in },
 	captureProgram: ((_ done: @escaping (_ rgba: Data) -> Void) -> Void)? = nil
@@ -57,7 +58,8 @@ public func simulateSwitcher(
 	simulateSettings(controllers, state: state, onChange: changed)
 	simulateMultiview(controllers, state: state, onChange: changed)
 	transitions = Transitions(controllers, state: state, frameRate: model.frameRate, onChange: changed)
-	let macros = Macros(controllers, state: state, frameRate: model.frameRate, onChange: changed)
+	let macros = Macros(controllers, state: state, frameRate: model.frameRate,
+	                    saved: savedMacros.appending(path: model.name + ".data"), onChange: changed)
 	_ = RecordingAndStreaming(controllers, state: state, onChange: changed)
 	_ = AudioMeters(controllers, state: state)
 	simulateCameraControl(controllers, state: state, onChange: changed)

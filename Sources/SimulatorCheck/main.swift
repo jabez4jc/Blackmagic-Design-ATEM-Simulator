@@ -40,7 +40,7 @@ var recordedOverlay: [UInt8]?, changedOverlay: [UInt8]?
 // Startup states go in a folder of the check's own, so one saved in the app doesn't change what the check sees.
 let startupStates = FileManager.default.temporaryDirectory.appending(path: "SimulatorCheck-\(ProcessInfo.processInfo.processIdentifier)")
 let switcher = Switcher(initialState: model.initialState) {
-	simulateSwitcher($0, model: model, startupStates: startupStates) { still = $0; received.signal() }
+	simulateSwitcher($0, model: model, startupStates: startupStates, savedMacros: startupStates.appending(path: "Macros")) { still = $0; received.signal() }
 }
 _ = try switcher.channel.wait()
 
@@ -392,6 +392,10 @@ watcher.send(Watcher.CMPr.self, padded([1, 0, 0, 7, 0, 7, 0, 0] + Array("Renamed
 watcher.wait(5, "macro 8 was never renamed") { watcher.messages("MPrp").last.map { macro($0) == (7, true, "Renamed") } ?? false }
 let macroLatecomer = try Watcher()
 macroLatecomer.wait(10, "a new controller didn't get the renamed macro 8") { macroLatecomer.messages("MPrp").contains { macro($0) == (7, true, "Renamed") } }
+// Macros are kept through a restart: macro 8's line has its new name and its steps as a file.
+let savedMacros = (try? String(contentsOf: startupStates.appending(path: "Macros/\(model.name).data"), encoding: .utf8)) ?? ""
+let renamed = Array("Renamed".utf8).map { String(format: "%02x", $0) }.joined()
+check(savedMacros.split(separator: "\n").contains { $0.hasPrefix("7 1 \(renamed) ") && !$0.hasSuffix(" ") }, "macro 8 wasn't saved with its name and steps")
 
 // Macro files, as ATEM Software Control restores them: uploaded into store 0xffff, announced, run and downloaded as they
 // came; a recorded macro downloads in Blackmagic's step format (length, id, fields, little-endian).
@@ -532,5 +536,5 @@ watcher.wait(5, "HyperDeck 1 never rolled when its input went to program") {
 watcher.send(Watcher.CXCP.self, [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 watcher.wait(5, "HyperDeck 1 never stopped") { watcher.messages("RXCP").last { $0[1] == 0 }?[2] == 1 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
 exit(0)

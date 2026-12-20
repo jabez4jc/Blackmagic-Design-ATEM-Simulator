@@ -6,6 +6,8 @@ import Foundation
 public struct StartupState {
 	public static let defaultFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
 		.appending(path: "AtemSimulator/Startup State", directoryHint: .isDirectory)
+	/// Where macros are kept, one file a model (see Macros).
+	public static let macrosFolder = defaultFolder.deletingLastPathComponent().appending(path: "Macros", directoryHint: .isDirectory)
 
 	/// Status that isn't a setting, saved as the recording has it: recording, streaming, macros running or recording,
 	/// tally, clocks, transition and fade-to-black progress, media players playing.

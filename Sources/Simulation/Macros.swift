@@ -1,3 +1,4 @@
+import Foundation
 import Atem
 import NIOCore
 import NIOPosix
@@ -29,9 +30,14 @@ final class Macros {
 	/// Counts runs, so a macro that runs another (or itself) stops stepping through its own steps.
 	private var runs = 0
 
-	init(_ controllers: SwitcherConnections, state: SwitcherState, frameRate: Double, onChange: @escaping () -> Void) {
-		(self.controllers, self.state, self.onChange) = (controllers, state, onChange)
+	/// Where the macros are kept between runs, as a switcher keeps them through a restart; nil keeps them in memory only.
+	private let saved: URL?
+	private var loading = false
+
+	init(_ controllers: SwitcherConnections, state: SwitcherState, frameRate: Double, saved: URL? = nil, onChange: @escaping () -> Void) {
+		(self.controllers, self.state, self.onChange, self.saved) = (controllers, state, onChange, saved)
 		frame = .nanoseconds(Int64(1_000_000_000 / frameRate))
+		load()
 
 		controllers.observe { [self] title, data, _ in
 			guard recorder != nil, !replaying, !Self.control.contains(title) else { return }
@@ -108,7 +114,41 @@ final class Macros {
 		data += name + description
 		data += [UInt8](repeating: 0, count: (4 - data.count % 4) % 4)
 		send("MPrp", state.update("MPrp", index: [UInt64(index)], length: data.count) { $0 = data })
+		save()
 	}
+
+	// MARK: Keeping macros
+
+	/// One line a macro: index, used (0 or 1), then name, description and file (its steps in Blackmagic's format) in hex,
+	/// separated by spaces. Recorded commands the file format doesn't cover are left out.
+	private func save() {
+		guard let saved, !loading else { return }
+		let lines = state.all("MPrp").compactMap { data -> String? in
+			guard data.count >= 8 else { return nil }
+			let index = UInt16(data.integer(at: Slot(0, 2))), macro = properties(index)
+			return ["\(index)", macro.used ? "1" : "0", hex(macro.name), hex(macro.description), hex(file(index))].joined(separator: " ")
+		}
+		try? FileManager.default.createDirectory(at: saved.deletingLastPathComponent(), withIntermediateDirectories: true)
+		try? (lines.joined(separator: "\n") + "\n").write(to: saved, atomically: true, encoding: .utf8)
+	}
+
+	private func load() {
+		guard let saved, let text = try? String(contentsOf: saved, encoding: .utf8) else { return }
+		loading = true
+		defer { loading = false }
+		for line in text.split(whereSeparator: \.isNewline) {
+			let fields = line.split(separator: " ", omittingEmptySubsequences: false)
+			guard fields.count == 5, let index = UInt16(fields[0]), index < count,
+				  let name = try? SwitcherModel.bytes(hex: fields[2]), let description = try? SwitcherModel.bytes(hex: fields[3]),
+				  let bytes = try? SwitcherModel.bytes(hex: fields[4]) else { continue }
+			guard fields[1] == "1" else { delete(index); continue }
+			let decoded = MacroFormat.decode(bytes, protocolVersion: state.protocolVersion)
+			(steps[index], files[index]) = (bytes.isEmpty ? nil : decoded.steps, bytes.isEmpty ? nil : bytes)
+			setProperties(index, used: true, name: name, description: description, unsupported: decoded.unsupported)
+		}
+	}
+
+	private func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
 
 	private func delete(_ index: UInt16) {
 		guard index < count, player?.index != index, recorder?.index != index else { return }
