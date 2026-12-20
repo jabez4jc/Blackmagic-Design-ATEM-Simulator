@@ -11,6 +11,7 @@ final class Watcher {
 	enum TMxP: Title { static let title = Message.Title(string: "TMxP") }
 	enum FtbS: Title { static let title = Message.Title(string: "FtbS") }
 	enum DskS: Title { static let title = Message.Title(string: "DskS") }
+	enum DskP: Title { static let title = Message.Title(string: "DskP") }
 	enum InPr: Title { static let title = Message.Title(string: "InPr") }
 	enum MPrp: Title { static let title = Message.Title(string: "MPrp") }
 	enum MRPr: Title { static let title = Message.Title(string: "MRPr") }
@@ -61,7 +62,7 @@ final class Watcher {
 	init() throws {
 		controller = try Controller(forSwitcherAt: "127.0.0.1") { [self] switcher in
 			record(PrgI.self, switcher); record(PrvI.self, switcher); record(TlIn.self, switcher); record(TlSr.self, switcher); record(TrPs.self, switcher); record(TrSS.self, switcher)
-			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(InPr.self, switcher)
+			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(DskP.self, switcher); record(InPr.self, switcher)
 			record(MPrp.self, switcher); record(MRPr.self, switcher); record(MRcS.self, switcher)
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
 			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)

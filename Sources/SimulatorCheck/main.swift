@@ -257,13 +257,19 @@ macroLatecomer.wait(10, "a new controller didn't get the renamed macro 8") { mac
 // came; a recorded macro downloads in Blackmagic's step format (length, id, fields, little-endian).
 let recordedFile: [UInt8] = [8, 0, 3, 0, 0, 0, UInt8(macroSource), 0] + [8, 0, 7, 0, 5, 0, 0, 0] + [8, 0, 4, 0, 0, 0, 0, 0]
 check(downloadFrame(store: 0xffff, slot: 7) == Data(recordedFile), "macro 8, recorded here, doesn't download as its steps: \(Array(downloadFrame(store: 0xffff, slot: 7)))")
-let macroFile = Data([8, 0, 2, 0, 0, 0, UInt8(preview), 0] + [8, 0, 0xff, 1, 1, 2, 3, 4])  // program input, then an unknown step
+// Program input, downstream key 1 rate 40, an unknown step, then run macro 8, which takes over the player.
+let macroFile = Data([8, 0, 2, 0, 0, 0, UInt8(preview), 0] + [8, 0, 0x98, 0, 0, 0, 40, 0] + [8, 0, 0xff, 1, 1, 2, 3, 4] + [8, 0, 8, 0, 7, 0, 0, 0])
 controller.uploadMacro(index: 9, data: macroFile, name: "Uploaded macro", description: "From a file")
 watcher.wait(10, "uploaded macro 10 was never announced") { watcher.messages("MPrp").last.map { macro($0) == (9, true, "Uploaded macro") } ?? false }
 check(watcher.messages("MPrp").last?[3] == 1, "uploaded macro 10's unknown step isn't reported as unsupported")
 check(downloadFrame(store: 0xffff, slot: 9) == macroFile, "downloaded macro 10 isn't the uploaded one")
+let programsBefore = watcher.messages("PrgI").count
 watcher.send(Watcher.MAct.self, [0, 9, 0, 0])
-watcher.wait(5, "uploaded macro 10 didn't put input \(preview) on program") { source(watcher.latest("PrgI")) == preview }
+watcher.wait(5, "uploaded macro 10 didn't put input \(preview) on program, then run macro 8 to put \(macroSource) there") {
+	watcher.messages("PrgI").dropFirst(programsBefore).map { source($0) } == [preview, macroSource]
+		&& watcher.messages("MRPr").last.map { $0[0] == 0 && $0[2] == 0xff } ?? false
+}
+watcher.wait(5, "uploaded macro 10 didn't set downstream key 1's rate to 40") { watcher.messages("DskP").last { $0[0] == 0 }?[2] == 40 }
 
 // Recording and streaming (this model records and streams): start, count up, stop.
 func status(_ title: String) -> UInt16 { watcher.messages(title).last.map { UInt16($0[0]) << 8 | UInt16($0[1]) } ?? 0 }

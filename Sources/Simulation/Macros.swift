@@ -26,6 +26,8 @@ final class Macros {
 	private var resume: Scheduled<Void>?
 	/// Set while a macro's command is being handled, so it isn't recorded again.
 	private var replaying = false
+	/// Counts runs, so a macro that runs another (or itself) stops stepping through its own steps.
+	private var runs = 0
 
 	init(_ controllers: SwitcherConnections, state: SwitcherState, frameRate: Double, onChange: @escaping () -> Void) {
 		(self.controllers, self.state, self.onChange) = (controllers, state, onChange)
@@ -165,6 +167,7 @@ final class Macros {
 	private func run(_ index: UInt16, from context: ConnectionState) {
 		guard recorder == nil, index < count, properties(index).used else { return }
 		resume?.cancel()
+		runs += 1
 		player = (index, 0, false, context)
 		playerStatus()
 		later(frames: 1)
@@ -184,6 +187,7 @@ final class Macros {
 	private func advance() {
 		guard let player else { return }
 		let macro = steps[player.index] ?? []
+		let run = runs
 		while let next = self.player?.next, next < macro.count {
 			self.player!.next += 1
 			switch macro[next] {
@@ -191,6 +195,7 @@ final class Macros {
 				replaying = true
 				controllers.receive(title: title, data: data, from: player.context)
 				replaying = false
+				if runs != run { return }
 			case let .pause(frames):
 				return later(frames: frames)
 			case .userWait:
