@@ -81,7 +81,9 @@ public class ConnectionState { // TODO: Make this a struct?
 	}
 	
 	func send(message: [UInt8], asSeparatePackage needsSeparatepackage: Bool = false) {
-		if needsSeparatepackage || messageOutBox.count + message.count > 1420 {
+		// Messages share a packet until its payload would pass 1420 bytes.
+		let packetSize = messageOutBox.count - (messageOutBoxPages.last ?? 0)
+		if needsSeparatepackage || (packetSize > 0 && packetSize + message.count > 1420) {
 			messageOutBoxPages.append(messageOutBox.count)
 		}
 		messageOutBox.append(contentsOf: message)

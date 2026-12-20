@@ -487,6 +487,19 @@ watcher.wait(5, "camera 1 parameter 1.13 never became 8") { camera(1, 1, 13)?[16
 watcher.send(Watcher.CCmd.self, [2, 0, 3, 0, 0x80, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x04, 0x00, 0, 0, 0, 0, 0, 0])
 watcher.wait(5, "camera 2's aperture never became 0.5") { camera(2, 0, 3).map { $0[3] == 0x80 && $0[7] == 1 && $0[16] == 4 && $0[17] == 0 } ?? false }
 
+// 600 more camera parameters, as when ATEM Software Control sets up a big switcher's cameras: the state a new
+// controller gets has that many separate messages, which must still be packed into few enough packets to be sent.
+for source in UInt8(10) ..< 25 {
+	for parameter in UInt8(0) ..< 40 {
+		watcher.send(Watcher.CCmd.self, [source, 200, parameter, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])
+	}
+}
+watcher.wait(10, "the 600 camera parameters were never all set") { camera(24, 200, 39) != nil }
+let crowdedLatecomer = try Watcher()
+crowdedLatecomer.wait(10, "a new controller never got the state with 600 camera parameters") {
+	crowdedLatecomer.messages("CCdP").contains { Array($0[0 ..< 3]) == [24, 200, 39] }
+}
+
 // Clip upload, as ATEM Software Control does it: each frame into store clip + 1, then the clip's name and frame count.
 var clipFrames = [Data]()
 for (frame, colour) in [[200, 40, 40, 255], [40, 200, 40, 255], [40, 40, 200, 255]].enumerated() {
@@ -584,5 +597,5 @@ watcher.wait(5, "the picture never had the sampled chroma key") {
 		&& chroma.apply(red: 0.8, green: 0.6, blue: 0.5).alpha > 0.99 && chroma.apply(red: 0.5, green: 0.5, blue: 0.5).alpha > 0.99
 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
 exit(0)
