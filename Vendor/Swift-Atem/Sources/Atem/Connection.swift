@@ -87,6 +87,11 @@ public class ConnectionState { // TODO: Make this a struct?
 		messageOutBox.append(contentsOf: message)
 	}
 
+	/// Sends a message given as its 4-letter title and the bytes after it.
+	public func send(title: String, data: [UInt8]) {
+		send(message: UInt16(data.count + 8).bytes + [0, 0] + Array(title.utf8) + data)
+	}
+
 	/// Sends the specified message.
 	///
 	/// - Parameter message: A message that can be serialized

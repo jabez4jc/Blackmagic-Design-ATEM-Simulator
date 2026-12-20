@@ -24,6 +24,8 @@ class SwitcherHandler: HandlerWithTimer {
 	var outbox = [NIOAny]()
 	let messageHandler: ContextualMessageHandler
 	let initialState: [[UInt8]]
+	/// When set, replaces `initialState` for controllers that connect from then on.
+	var currentState: (() -> [[UInt8]])?
 
 	init(handler: ContextualMessageHandler, initialState: [[UInt8]]) {
 		messageHandler = handler
@@ -50,7 +52,7 @@ class SwitcherHandler: HandlerWithTimer {
 		} else if let newId = connectionIdUpgrades[UInt16(from: packet.connectionUID)] {
 			let newConnection = ConnectionState(id: newId.bytes[0...])
 			print("new client \(UInt16(from: newConnection.id)) from \(envelope.remoteAddress)")
-			for message in initialState {
+			for message in currentState?() ?? initialState {
 				newConnection.send(message: message)
 			}
 			clients[newId] = Switcher.Client(
@@ -170,6 +172,15 @@ public protocol SwitcherConnections {
 	/// - `message`: The message to handle
 	/// - `context`: The origin of the message. Use this parameter's ``ConnectionState/send(_:asSeparatePackage:)`` method to reply directly to the sender of the message.
 	func when<Message: Atem.Message.Deserializable>(_ handler: @escaping (_ message: Message, _ context: ConnectionState)->Void)
+
+	/// Queues a message, given as its 4-letter title and the bytes after it, to be sent to all connected controllers.
+	func send(title: String, data: [UInt8])
+
+	/// Attaches a handler to a message title that has no ``DeserializableMessage`` type. The handler gets the bytes after the title.
+	func when(title: String, _ handler: @escaping (_ data: ArraySlice<UInt8>, _ context: ConnectionState)->Void)
+
+	/// Supplies the message payloads sent to each controller that connects from now on, in place of the initial state.
+	func sendOnConnect(_ state: @escaping () -> [[UInt8]])
 }
 
 extension SwitcherHandler: SwitcherConnections {
@@ -179,5 +190,17 @@ extension SwitcherHandler: SwitcherConnections {
 
 	func when<M: Message.Deserializable>(_ handler: @escaping (_ message: M, _ context: ConnectionState)->Void) {
 		messageHandler.when(handler)
+	}
+
+	public func send(title: String, data: [UInt8]) {
+		send(message: UInt16(data.count + 8).bytes + [0, 0] + Array(title.utf8) + data)
+	}
+
+	func when(title: String, _ handler: @escaping (_ data: ArraySlice<UInt8>, _ context: ConnectionState)->Void) {
+		messageHandler.when(title: title, handler)
+	}
+
+	func sendOnConnect(_ state: @escaping () -> [[UInt8]]) {
+		currentState = state
 	}
 }

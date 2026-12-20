@@ -7,11 +7,13 @@ let package = Package(
 	dependencies: [
 		// Swift-Atem 2.0.0-alpha.2 (the only release with media pool support) with alignment fixes; see Vendor/Swift-Atem/README.md.
 		.package(path: "Vendor/Swift-Atem"),
+		// Already used by Swift-Atem; the simulator schedules transition frames on the switcher's event loop.
+		.package(url: "https://github.com/apple/swift-nio.git", from: "2.32.3"),
 	],
 	targets: [
 		.target(
 			name: "Simulation",
-			dependencies: [.product(name: "Atem", package: "Swift-Atem")],
+			dependencies: [.product(name: "Atem", package: "Swift-Atem"), .product(name: "NIOCore", package: "swift-nio"), .product(name: "NIOPosix", package: "swift-nio")],
 			resources: [.copy("Recordings")]
 		),
 		.executableTarget(name: "AtemSimulator", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")]),

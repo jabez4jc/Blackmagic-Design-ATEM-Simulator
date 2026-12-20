@@ -5,51 +5,47 @@ import Atem
 ///
 /// The state starts as the model's recording, and replies keep the recorded message lengths, so each model answers
 /// in its own layout. Byte layouts follow Sofie atem-connection (`src/commands/Settings/MultiViewer*.ts`).
-func simulateMultiview(_ controllers: SwitcherConnections, recording: [[UInt8]], onChange: @escaping ([Multiview]) -> Void) {
-	let state = MultiviewState(recording: recording)
-	onChange(state.snapshot)
-	func broadcast<T: Title>(_ message: Raw<T>) {
-		controllers.send(message)
-		onChange(state.snapshot)
+func simulateMultiview(_ controllers: SwitcherConnections, state: SwitcherState, onChange: @escaping () -> Void) {
+	func broadcast(_ title: String, _ data: [UInt8]) {
+		controllers.send(title: title, data: data)
+		onChange()
 	}
 
 	/// Copies the first `bytes` bytes of the incoming command over the stored state message and broadcasts it.
 	/// Byte 0 is the multiview; byte 1 is the window for per-window settings.
-	func relay<In: Title, Out: Title>(_: In.Type, as _: Out.Type, perWindow: Bool, bytes: Int) {
-		controllers.when { (command: Raw<In>, _) in
-			let data = command.data
+	func relay(_ command: String, as title: String, perWindow: Bool, bytes: Int) {
+		controllers.when(title: command) { data, _ in
+			let data = Array(data)
 			guard data.count >= bytes else { return }
-			let window = perWindow ? data[1] : nil
-			broadcast(Raw<Out>(state.update(Out.self, multiview: data[0], window: window, fallback: Array(data.prefix(bytes))) {
-				$0.overwrite(with: data.prefix(bytes))
-			}))
+			let index = perWindow ? [UInt64(data[0]), UInt64(data[1])] : [UInt64(data[0])]
+			broadcast(title, state.update(title, index: index, length: bytes) { $0.overwrite(with: data.prefix(bytes)) })
 		}
 	}
-	relay(Titles.CMvI.self, as: Titles.MvIn.self, perWindow: true, bytes: 4)   // window source: mv, window, source (UInt16)
-	relay(Titles.VuMS.self, as: Titles.VuMC.self, perWindow: true, bytes: 3)   // window audio meter on/off
-	relay(Titles.SaMw.self, as: Titles.SaMw.self, perWindow: true, bytes: 3)   // window safe area on/off
-	relay(Titles.StMw.self, as: Titles.StMw.self, perWindow: true, bytes: 3)   // window safe area pattern
-	relay(Titles.VuMo.self, as: Titles.VuMo.self, perWindow: false, bytes: 2)  // audio meter opacity
-	relay(Titles.MvBC.self, as: Titles.MvBC.self, perWindow: false, bytes: 10) // border colour: mv, pad, RGBA (UInt16 each)
+	relay("CMvI", as: "MvIn", perWindow: true, bytes: 4)   // window source: mv, window, source (UInt16)
+	relay("VuMS", as: "VuMC", perWindow: true, bytes: 3)   // window audio meter on/off
+	relay("SaMw", as: "SaMw", perWindow: true, bytes: 3)   // window safe area on/off
+	relay("StMw", as: "StMw", perWindow: true, bytes: 3)   // window safe area pattern
+	relay("VuMo", as: "VuMo", perWindow: false, bytes: 2)  // audio meter opacity
+	relay("MvBC", as: "MvBC", perWindow: false, bytes: 10) // border colour: mv, pad, RGBA (UInt16 each)
 
 	// Layout and program/preview swap: mask, mv, layout, swapped → MvPr: mv, layout, swapped.
-	controllers.when { (command: Raw<Titles.CMvP>, _) in
-		let data = command.data
+	controllers.when(title: "CMvP") { data, _ in
+		let data = Array(data)
 		guard data.count >= 4 else { return }
 		let mask = data[0]
-		broadcast(Raw<Titles.MvPr>(state.update(Titles.MvPr.self, multiview: data[1], fallback: [data[1], 0, 0, 0]) {
+		broadcast("MvPr", state.update("MvPr", index: [UInt64(data[1])], length: 4) {
 			if mask & 1 != 0 { $0[1] = data[2] }
 			if mask & 2 != 0 { $0[2] = data[3] }
-		}))
+		})
 	}
 	// Window label/border: mv, window, -, flags (bit 0 label, bit 1 border), -, mask → MvOv: mv, window, -, flags.
-	controllers.when { (command: Raw<Titles.CMvO>, _) in
-		let data = command.data
+	controllers.when(title: "CMvO") { data, _ in
+		let data = Array(data)
 		guard data.count >= 6 else { return }
 		let mask = data[5]
-		broadcast(Raw<Titles.MvOv>(state.update(Titles.MvOv.self, multiview: data[0], window: data[1], fallback: [data[0], data[1], 0, 0]) {
+		broadcast("MvOv", state.update("MvOv", index: [UInt64(data[0]), UInt64(data[1])], length: 4) {
 			$0[3] = $0[3] & ~mask | data[3] & mask
-		}))
+		})
 	}
 }
 
@@ -65,44 +61,13 @@ public struct Multiview: Identifiable {
 	public var layoutName: String {
 		[0: "Default", 3: "Program bottom", 5: "Program right", 10: "Program left", 12: "Program top", 15: "All small windows"][layout] ?? "Layout \(layout)"
 	}
-}
 
-/// Multiview state messages, as the switcher sends them, keyed by title, multiview and window.
-/// Only touched from the switcher's event loop.
-final class MultiviewState {
-	struct Key: Hashable {
-		let title: String
-		let multiview: UInt8
-		let window: UInt8?
-	}
-	private var messages = [Key: [UInt8]]()
-
-	init(recording packets: [[UInt8]]) {
-		let perWindow: Set = ["MvIn", "MvOv", "VuMC", "SaMw", "StMw"], global: Set = ["MvPr", "VuMo", "MvBC"]
-		for command in SwitcherModel.commands(in: packets) where perWindow.contains(command.title) || global.contains(command.title) {
-			let data = Array(packets[command.packet][command.data])
-			guard data.count >= 2 else { continue }
-			messages[Key(title: command.title, multiview: data[0], window: perWindow.contains(command.title) ? data[1] : nil)] = data
+	static func all(in state: SwitcherState) -> [Multiview] {
+		let sources = state.all("MvIn").filter { $0.count >= 4 }
+		return state.all("MvPr").filter { $0.count >= 3 }.map { properties in
+			let windows = sources.filter { $0[0] == properties[0] }.map { UInt16($0[2]) << 8 | UInt16($0[3]) }
+			return Multiview(id: Int(properties[0]), layout: properties[1], programPreviewSwapped: properties[2] != 0, windows: windows)
 		}
-	}
-
-	/// Applies `change` to the stored message (or to `fallback` when the recording has none) and returns the result.
-	func update<T: Title>(_: T.Type, multiview: UInt8, window: UInt8? = nil, fallback: [UInt8], _ change: (inout [UInt8]) -> Void) -> [UInt8] {
-		let key = Key(title: T.title.description, multiview: multiview, window: window)
-		var data = messages[key] ?? fallback
-		change(&data)
-		messages[key] = data
-		return data
-	}
-
-	var snapshot: [Multiview] {
-		messages.filter { $0.key.title == "MvPr" && $0.value.count >= 3 }.map { key, properties in
-			let windows = messages
-				.filter { $0.key.title == "MvIn" && $0.key.multiview == key.multiview && $0.value.count >= 4 }
-				.sorted { $0.key.window! < $1.key.window! }
-				.map { UInt16($0.value[2]) << 8 | UInt16($0.value[3]) }
-			return Multiview(id: Int(key.multiview), layout: properties[1], programPreviewSwapped: properties[2] != 0, windows: windows)
-		}.sorted { $0.id < $1.id }
 	}
 }
 

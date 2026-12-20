@@ -1,8 +1,10 @@
 // Drives the simulator over UDP with Swift-Atem's own Controller and checks:
-// - every bundled recording loads,
+// - every bundled recording loads, and the switcher state replays it unchanged,
 // - a still upload (the same lock → FTSD → FTCD/FTDa → FTDC exchange ATEM Software Control uses) is reassembled, decoded and announced,
 // - downloads (FTSU → FTDa/FTUA … → FTDC, which ATEM Software Control uses for thumbnails) return the uploaded still, and a placeholder for recorded clips,
-// - multiview changes are applied to the recorded state and broadcast back.
+// - multiview changes are applied to the recorded state and broadcast back,
+// - settings commands, cut, auto, fade to black, downstream key auto and input names behave as on a switcher,
+//   and controllers that connect later get the current state.
 // Run with `swift run SimulatorCheck` while the app is NOT running (both use UDP 9910). Exits non-zero on failure.
 import Foundation
 import Atem
@@ -19,6 +21,7 @@ func wait(_ semaphore: DispatchSemaphore, _ seconds: Double, _ what: @autoclosur
 check(SwitcherModel.all.count == 15, "loaded \(SwitcherModel.all.count) of 15 switcher recordings")
 for model in SwitcherModel.all {
 	check(model.name.hasPrefix("ATEM ") && model.protocolVersion.hasPrefix("2.") && model.initialState.count > 1, "bad recording \(model.name) \(model.firmware)")
+	check(model.stateReplaysRecording, "\(model.name)'s state doesn't replay its recording byte for byte")
 }
 let c8k = SwitcherModel.all.first { $0.name == "ATEM Constellation 8K" }
 check(c8k?.protocolVersion == "2.32", "Constellation 8K reports \(c8k?.protocolVersion ?? "nothing"), needs 2.32 for ATEM Software Control 11")
@@ -140,5 +143,59 @@ controller.send(message: Raw<Titles.CMvO>([0, 5, 0, ~overlay[3] & 0b11, 0, 0b10]
 wait(overlayChanged, 5, "no MvOv for multiview 1 window 6")
 check(changedOverlay![3] == overlay[3] ^ 0b10 && changedOverlay!.count == overlay.count, "MvOv \(changedOverlay!) from \(overlay): only the border bit should flip")
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast")
+// MARK: Switcher behaviour
+// A fresh connection, so its records start with the current state.
+let watcher = try Watcher()
+watcher.wait(10, "watcher got no initial PrgI") { watcher.latest("PrgI") != nil && watcher.latest("PrvI") != nil }
+func source(_ message: [UInt8]?) -> UInt16 { message.map { UInt16($0[2]) << 8 | UInt16($0[3]) } ?? 0 }
+let program = source(watcher.latest("PrgI"))
+let preview: UInt16 = program == 2 ? 3 : 2
+
+// Settings through the generated table: mix rate 10 frames, next transition a mix of the background.
+watcher.send(Watcher.CTMx.self, [0, 10, 0, 0])
+watcher.wait(5, "no TMxP with rate 10") { watcher.latest("TMxP")?[1] == 10 }
+watcher.send(Watcher.CTTp.self, [3, 0, 0, 1])
+watcher.wait(5, "no TrSS with a mix of the background next") { watcher.latest("TrSS").map { $0[3] == 0 && $0[4] == 1 } ?? false }
+watcher.send(Watcher.CPvI.self, [0, 0, 0, UInt8(preview)])
+watcher.wait(5, "preview never became \(preview)") { source(watcher.latest("PrvI")) == preview }
+
+// Cut swaps program and preview.
+watcher.send(Watcher.DCut.self, [0, 0, 0, 0])
+watcher.wait(5, "cut: program \(source(watcher.latest("PrgI"))), wanted \(preview)") { source(watcher.latest("PrgI")) == preview && source(watcher.latest("PrvI")) == program }
+
+// Auto runs 10 frames of TrPs, then swaps back.
+let positionsBefore = watcher.messages("TrPs").count
+let autoStart = Date()
+watcher.send(Watcher.DAut.self, [0, 0, 0, 0])
+watcher.wait(5, "auto never finished") { source(watcher.latest("PrgI")) == program }
+let autoSeconds = Date().timeIntervalSince(autoStart)
+let inTransition = watcher.messages("TrPs").dropFirst(positionsBefore).filter { $0[1] == 1 }
+check(inTransition.count >= 8, "auto sent \(inTransition.count) in-transition positions, wanted about 9")
+check(watcher.latest("TrPs").map { $0[1] == 0 && $0[4] == 0 && $0[5] == 0 } ?? false, "TrPs after auto: \(watcher.latest("TrPs")!)")
+check(autoSeconds > 0.25 && autoSeconds < 1.5, "10-frame auto took \(autoSeconds) s")
+
+// Fade to black at 5 frames.
+watcher.send(Watcher.FtbC.self, [1, 0, 5, 0])
+watcher.send(Watcher.FtbA.self, [0, 0, 0, 0])
+watcher.wait(5, "never faded to black") { watcher.latest("FtbS").map { $0[1] == 1 && $0[2] == 0 } ?? false }
+watcher.send(Watcher.FtbA.self, [0, 0, 0, 0])
+watcher.wait(5, "never faded back up") { watcher.latest("FtbS").map { $0[1] == 0 && $0[2] == 0 } ?? false }
+
+// Downstream key 1 Auto, on air (protocol 2.29+ layout: flag, keyer, towards on air).
+watcher.send(Watcher.DDsA.self, [1, 0, 1, 0])
+watcher.wait(5, "downstream key 1 never went on air") { watcher.latest("DskS").map { $0[1] == 1 && $0[2] == 0 } ?? false }
+
+// Input rename: mask 1 (long name), input 1, long name.
+let newName = Array("Check camera".utf8)
+watcher.send(Watcher.CInL.self, [1, 0, 0, 1] + newName + Array(repeating: 0, count: 28 - newName.count))
+func name(of message: [UInt8]) -> String { String(decoding: message[2 ..< 22].prefix { $0 != 0 }, as: UTF8.self) }
+watcher.wait(5, "input 1 was never renamed") { watcher.messages("InPr").contains { $0[1] == 1 && name(of: $0) == "Check camera" } }
+
+// A controller that connects now gets the current state, not the recording.
+let latecomer = try Watcher()
+latecomer.wait(10, "a new controller got program \(source(latecomer.latest("PrgI"))), not \(program), or the old input name") {
+	source(latecomer.latest("PrgI")) == program && latecomer.messages("InPr").contains { $0[1] == 1 && name(of: $0) == "Check camera" }
+}
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto and input rename work, and new controllers get the current state")
 exit(0)

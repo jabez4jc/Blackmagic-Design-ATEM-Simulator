@@ -9,7 +9,9 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
 - **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and shows each multiview's layout and window sources in the simulator window.
-- **Switching**: follows program, preview, transition position and aux output changes.
+- **Switching**: Cut and Auto swap program and preview and take or drop the keyers selected for the next transition. Auto and the T-bar run frame by frame at the model's frame rate, for the rate of the chosen style (mix, dip, wipe, DVE, or a stinger's clip length). Preview transitions, fade to black, and downstream keyer Auto and Tie work too.
+- **Settings**: every settings command with a matching state message in Sofie atem-connection (57 of them: transitions, keyers, downstream keys, SuperSource, audio and Fairlight mixers, input names, aux outputs, media players and more) changes the switcher's state and is sent back to every controller, as on a real switcher.
+- **State that lasts**: a controller that connects later, or ATEM Software Control after a restart, gets the current state, not the recording.
 - **Network discovery**: advertises itself over Bonjour like a real switcher, so it appears in ATEM Software Control's list of switchers on the network.
 - **No Xcode needed**: builds with the Command Line Tools and runs natively on Apple Silicon and Intel Macs.
 
@@ -74,7 +76,9 @@ Each model starts from the multiview settings in its recording, and replies use 
 ## Limitations
 
 - The simulator sends no video, so it can't show program output or render the multiview picture.
-- Media pool and multiview changes last until the simulator restarts. A reconnecting ATEM Software Control gets the model's recorded state again.
+- Changes last until the simulator restarts.
+- Macros, recording, streaming, audio level meters, camera control, still capture, and clip upload aren't simulated yet. Their settings commands still change the state, but nothing runs.
+- A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
 - Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page.
 
@@ -84,14 +88,24 @@ Each model starts from the multiview settings in its recording, and replies use 
 swift run SimulatorCheck
 ```
 
-Drives the simulator over UDP with Swift-Atem's controller and checks four things:
+Drives the simulator over UDP with Swift-Atem's controller and checks:
 
-- every bundled recording loads;
+- every bundled recording loads, and the simulator's state replays it byte for byte;
 - a 1080p still upload is reassembled, decoded and announced back, using the same exchange ATEM Software Control uses;
 - downloading that still returns the uploaded data, and a recorded clip frame returns a placeholder;
-- multiview source, layout and overlay changes are applied and broadcast, and the parts a change doesn't cover are left alone.
+- multiview source, layout and overlay changes are applied and broadcast, and the parts a change doesn't cover are left alone;
+- settings commands, Cut, a 10-frame Auto, fade to black, downstream key Auto and an input rename behave as on a switcher, and a controller that connects afterwards gets the changed state.
 
 Quit the app first, because both use UDP port 9910.
+
+## Regenerating the settings table
+
+`Sources/Simulation/Generated/Commands.swift` maps each settings command's fields to its state message. It is generated from Sofie atem-connection's command definitions:
+
+```sh
+git clone https://github.com/Sofie-Automation/sofie-atem-connection
+Scripts/generate-commands.py sofie-atem-connection
+```
 
 ## Credits
 

@@ -10,33 +10,23 @@ public struct Still {
 	public let rgba: Data
 }
 
-/// Echoes control commands back as state changes so ATEM Software Control thinks a real switcher is answering,
-/// accepts still uploads into the media pool, and follows multiview settings.
-/// `model` supplies the switcher state that multiview changes start from.
+/// Answers ATEM Software Control the way the chosen switcher model would: settings commands change the switcher state
+/// (starting as the model's recording) and are broadcast back, transitions run frame by frame, stills can be uploaded
+/// and downloaded, and controllers that connect later get the current state.
 public func simulateSwitcher(
 	_ controllers: SwitcherConnections,
 	model: SwitcherModel,
 	onStill: @escaping (Still) -> Void,
 	onMultiview: @escaping ([Multiview]) -> Void = { _ in }
 ) {
-	simulateMultiview(controllers, recording: model.initialState, onChange: onMultiview)
-
-	controllers.when { (change: Do.ChangePreviewBus, _) in
-		controllers.send(Did.ChangePreviewBus(to: change.previewBus, mixEffect: change.mixEffect))
-	}
-	controllers.when { (change: Do.ChangeProgramBus, _) in
-		controllers.send(Did.ChangeProgramBus(to: change.programBus, mixEffect: change.mixEffect))
-	}
-	controllers.when { (change: Do.ChangeTransitionPosition, _) in
-		controllers.send(Did.ChangeTransitionPosition(
-			to: change.position,
-			remainingFrames: 250 - UInt8(change.position / 40),
-			mixEffect: change.mixEffect
-		))
-	}
-	controllers.when { (change: Do.ChangeAuxiliaryOutput, _) in
-		controllers.send(Did.ChangeAuxiliaryOutput(source: change.source, output: change.output))
-	}
+	let state = SwitcherState(recording: model.initialState, protocolVersion: model.protocolNumber)
+	assert(state.packets == model.initialState, "the untouched state must replay the recording byte for byte")
+	controllers.sendOnConnect { state.packets }
+	let changed = { onMultiview(Multiview.all(in: state)) }
+	changed()
+	simulateSettings(controllers, state: state, onChange: changed)
+	simulateMultiview(controllers, state: state, onChange: changed)
+	_ = Transitions(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 
 	// Media pool upload: lock the store, request chunks until the image is complete, then announce the filled slot.
 	controllers.when { (request: Do.RequestLockPosition, connection) in
@@ -48,7 +38,7 @@ public func simulateSwitcher(
 		if locking { connection.send(Did.ObtainLock(store: request.store)) }
 		controllers.send(Did.ChangeLock(store: request.store, isLocked: locking))
 	}
-	let uploads = StillUploads(onStill: onStill, frameSize: model.frameSize)
+	let uploads = StillUploads(state: state, onStill: onStill, frameSize: model.frameSize)
 	controllers.when { (start: Do.StartDataTransfer, connection) in
 		uploads.start(start, from: connection)
 	}
@@ -109,8 +99,10 @@ final class StillUploads {
 	private let onStill: (Still) -> Void
 	private let frameSize: (width: Int, height: Int)
 
-	init(onStill: @escaping (Still) -> Void, frameSize: (width: Int, height: Int)) {
-		(self.onStill, self.frameSize) = (onStill, frameSize)
+	private let state: SwitcherState
+
+	init(state: SwitcherState, onStill: @escaping (Still) -> Void, frameSize: (width: Int, height: Int)) {
+		(self.state, self.onStill, self.frameSize) = (state, onStill, frameSize)
 	}
 
 	func start(_ start: Do.StartDataTransfer, from connection: ConnectionState) {
@@ -142,7 +134,9 @@ final class StillUploads {
 		uploads[chunk.transferID] = nil
 		stored[upload.start.frameNumber] = upload.data
 		connection.send(Did.FinishDataTransfer(id: chunk.transferID))
-		controllers.send(MediaPoolStill(slot: upload.start.frameNumber, name: upload.name, hash: upload.hash))
+		// Kept in the state too, so controllers that connect later see the still.
+		let announcement = MediaPoolStill(slot: upload.start.frameNumber, name: upload.name, hash: upload.hash).dataBytes
+		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(upload.start.frameNumber)], length: announcement.count) { $0 = announcement })
 
 		let pixels = Int(upload.start.size) / 4
 		let width = Self.width(forPixelCount: pixels)

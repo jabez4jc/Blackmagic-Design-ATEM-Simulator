@@ -22,9 +22,20 @@ public class ContextualMessageHandler: MessageParser {
 		handlerRegister[M.title.number] = handler
 	}
 
+	/// Handlers for message titles that have no `Message` type, keyed by title. Typed handlers take precedence.
+	private var titleHandlers = [UInt32: (ArraySlice<UInt8>, Context) -> Void]()
+
+	/// Attaches a handler to a message title, for messages that have no `Message` type. The handler gets the bytes after the title.
+	public func when(title: String, _ handler: @escaping (_ data: ArraySlice<UInt8>, _ context: Context)->Void) {
+		titleHandlers[Array(title.utf8).reduce(0) { $0 << 8 | UInt32($1) }] = handler
+	}
+
 	final func handle(rawMessage: RawMessage, in context: Context) throws {
 		if let (message, handler) = try self.message(from: rawMessage) {
 			message.execute(handler, in: context)
+		} else {
+			let titlePosition = Message.Title.position.advanced(by: rawMessage.startIndex)
+			titleHandlers[UInt32(from: rawMessage[titlePosition])]?(rawMessage[titlePosition.endIndex...], context)
 		}
 	}
 

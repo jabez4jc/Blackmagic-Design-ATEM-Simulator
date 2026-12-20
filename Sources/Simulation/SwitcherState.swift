@@ -1,0 +1,175 @@
+import Atem
+
+/// A byte range in a message's data (the bytes after its title).
+struct Slot {
+	let offset: Int, size: Int
+	init(_ offset: Int, _ size: Int) { (self.offset, self.size) = (offset, size) }
+	var end: Int { offset + size }
+}
+
+/// An index field (mix effect, keyer, input …) at `set` in a settings command and at `state` in its state message.
+struct Pair { let set: Int, state: Int, size: Int }
+
+/// A field a settings command changes. `bit` is its mask value, or nil when the command has no mask for it.
+struct Field { let bit: UInt64?, set: Slot, state: Slot }
+
+/// A settings command and how it changes its state message, for the protocol versions in `protocols`.
+/// The table is generated from Sofie atem-connection by Scripts/generate-commands.py (Generated/Commands.swift).
+struct SettingCommand {
+	let title: String, state: String
+	let protocols: Range<UInt32>
+	let mask: Slot?
+	let index: [Pair]
+	let fields: [Field]
+
+	init(_ title: String, state: String, protocols: Range<UInt32>, mask: Slot?, index: [Pair], fields: [Field]) {
+		(self.title, self.state, self.protocols, self.mask, self.index, self.fields) = (title, state, protocols, mask, index, fields)
+	}
+}
+
+/// Every state message the switcher has, keyed by title and index fields, starting as the model's recording.
+/// Settings commands and behaviours (cuts, transitions …) change it; new controllers get it as their initial state.
+/// Only touched from the switcher's event loop.
+final class SwitcherState {
+	struct Key: Hashable {
+		let title: String
+		let index: [UInt64]
+	}
+
+	let protocolVersion: UInt32
+	private let recording: [[UInt8]]
+	private var messages = [Key: [UInt8]]()
+	/// Messages that weren't in the recording, in the order they were first made.
+	private var added = [Key]()
+
+	/// Titles whose index fields don't tell their recorded messages apart: these stay exactly as recorded.
+	private var ambiguous = Set<String>()
+
+	init(recording: [[UInt8]], protocolVersion: UInt32) {
+		(self.recording, self.protocolVersion) = (recording, protocolVersion)
+		for command in SwitcherModel.commands(in: recording) {
+			let data = Array(recording[command.packet][command.data])
+			guard let key = key(command.title, data) else { continue }
+			if let earlier = messages[key], earlier != data { ambiguous.insert(command.title) }
+			messages[key] = data
+		}
+		messages = messages.filter { !ambiguous.contains($0.key.title) }
+	}
+
+	/// The index fields of a state message for this protocol version.
+	func indexSlots(_ title: String) -> [Slot] {
+		Self.generatedIndex[title]?.filter { $0.key <= protocolVersion }.max { $0.key < $1.key }?.value ?? []
+	}
+
+	/// Nil for titles atem-connection doesn't describe: without their index fields, repeated messages would collide.
+	func key(_ title: String, _ data: [UInt8]) -> Key? {
+		guard Self.generatedIndex[title] != nil, !ambiguous.contains(title) else { return nil }
+		let slots = indexSlots(title)
+		guard slots.allSatisfy({ $0.end <= data.count }) else { return nil }
+		return Key(title: title, index: slots.map { data.integer(at: $0) })
+	}
+
+	subscript(title: String, index: UInt64...) -> [UInt8]? {
+		messages[Key(title: title, index: index)]
+	}
+
+	/// All stored messages with this title, ordered by index.
+	func all(_ title: String) -> [[UInt8]] {
+		messages.filter { $0.key.title == title }.sorted { $0.key.index.lexicographicallyPrecedes($1.key.index) }.map(\.value)
+	}
+
+	/// Changes the stored message (or a new one of `length` zero bytes with the index written in) and returns it.
+	@discardableResult
+	func update(_ title: String, index: [UInt64], length: Int, _ change: (inout [UInt8]) -> Void) -> [UInt8] {
+		let key = Key(title: title, index: index)
+		var data: [UInt8]
+		if let stored = messages[key] {
+			data = stored
+		} else {
+			data = [UInt8](repeating: 0, count: max(length, indexSlots(title).map(\.end).max() ?? 0))
+			for (slot, value) in zip(indexSlots(title), index) { data.write(value, at: slot) }
+			added.append(key)
+		}
+		change(&data)
+		messages[key] = data
+		return data
+	}
+
+	/// Applies a settings command to its state message and returns the new message, or nil if the command is too short.
+	func apply(_ command: SettingCommand, _ data: [UInt8]) -> [UInt8]? {
+		let needed = ([command.mask].compactMap { $0 } + command.fields.map(\.set)).map(\.end).max() ?? 0
+		guard data.count >= needed, command.index.allSatisfy({ $0.set + $0.size <= data.count }) else { return nil }
+		let mask = command.mask.map { data.integer(at: $0) } ?? .max
+		// The state's index, in its own order, from the command's index fields.
+		var index = [UInt64]()
+		for slot in indexSlots(command.state) {
+			guard let pair = command.index.first(where: { $0.state == slot.offset }) else { return nil }
+			index.append(data.integer(at: Slot(pair.set, pair.size)))
+		}
+		let length = ((command.fields.map(\.state.end).max() ?? 0) + 3) / 4 * 4
+		return update(command.state, index: index, length: length) { message in
+			for field in command.fields where (field.bit.map { mask & $0 != 0 } ?? true) && field.state.end <= message.count {
+				if field.set.size == field.state.size {
+					message.replaceSubrange(field.state.offset ..< field.state.end, with: data[field.set.offset ..< field.set.end])
+				} else {
+					message.write(data.integer(at: field.set), at: field.state)
+				}
+			}
+		}
+	}
+
+	/// The recording with every stored message in place of its recorded version, and new messages before `InCm`.
+	var packets: [[UInt8]] {
+		var packets = recording
+		for (index, packet) in packets.enumerated() {
+			var offset = 0
+			while offset + 8 <= packet.count {
+				let length = Int(packet[offset]) << 8 | Int(packet[offset + 1])
+				guard length >= 8, offset + length <= packet.count else { break }
+				let title = String(decoding: packet[offset + 4 ..< offset + 8], as: UTF8.self)
+				let data = Array(packet[offset + 8 ..< offset + length])
+				if let key = key(title, data), let current = messages[key], current.count == data.count {
+					packets[index].replaceSubrange(offset + 8 ..< offset + length, with: current)
+				}
+				offset += length
+			}
+		}
+		var extra = [UInt8]()
+		for key in added {
+			let data = messages[key]!
+			extra += [UInt8((data.count + 8) >> 8), UInt8((data.count + 8) & 0xff), 0, 0] + Array(key.title.utf8) + data
+		}
+		if !extra.isEmpty { packets.insert(extra, at: max(0, packets.count - 1)) }
+		return packets
+	}
+}
+
+/// Answers every settings command in the generated table: the fields its mask selects are copied into its state message,
+/// which is then sent to every connected controller.
+func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, onChange: @escaping () -> Void) {
+	let commands = SettingCommand.generated.filter { $0.protocols.contains(state.protocolVersion) }
+	for (title, group) in Dictionary(grouping: commands, by: \.title) {
+		controllers.when(title: title) { data, _ in
+			let data = Array(data)
+			for command in group {
+				if let message = state.apply(command, data) { controllers.send(title: command.state, data: message) }
+			}
+			onChange()
+		}
+	}
+}
+
+extension Array where Element == UInt8 {
+	/// The big-endian unsigned integer in `slot` (at most 8 bytes).
+	func integer(at slot: Slot) -> UInt64 {
+		self[slot.offset ..< slot.end].suffix(8).reduce(0) { $0 << 8 | UInt64($1) }
+	}
+
+	/// Writes `value` big-endian into `slot`, keeping its low bytes.
+	mutating func write(_ value: UInt64, at slot: Slot) {
+		for i in 0 ..< slot.size {
+			let shift = (slot.size - 1 - i) * 8
+			self[slot.offset + i] = shift < 64 ? UInt8(truncatingIfNeeded: value >> shift) : 0
+		}
+	}
+}

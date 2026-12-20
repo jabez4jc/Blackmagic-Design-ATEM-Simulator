@@ -12,6 +12,8 @@ public struct SwitcherModel: Identifiable, Hashable {
 	public let firmware: String
 	/// Protocol version the simulator reports (`_ver`), e.g. "2.30".
 	public let protocolVersion: String
+	/// `protocolVersion` as major << 16 | minor, the form atem-connection's version checks use.
+	let protocolNumber: UInt32
 	public let initialState: [[UInt8]]
 	/// Long names of the video sources (`InPr`), by source ID.
 	public let sourceNames: [UInt16: String]
@@ -47,6 +49,7 @@ public struct SwitcherModel: Identifiable, Hashable {
 		let reported = packets[version.packet][v ..< v + 4].map(UInt16.init)
 		name = String(decoding: packets[product.packet][product.data].prefix(44).prefix { $0 != 0 }, as: UTF8.self)
 		protocolVersion = "\(reported[0] << 8 | reported[1]).\(reported[2] << 8 | reported[3])"
+		protocolNumber = UInt32(reported[0] << 8 | reported[1]) << 16 | UInt32(reported[2] << 8 | reported[3])
 		firmware = file.components(separatedBy: "-v").last ?? "?"
 		initialState = packets
 		var names = [UInt16: String]()
@@ -83,6 +86,28 @@ public struct SwitcherModel: Identifiable, Hashable {
 		case 14...19: return (3840, 2160)
 		case 20...25: return (7680, 4320)
 		default: return (1920, 1080)
+		}
+	}
+
+	/// Whether the simulator's state store gives back this recording byte for byte before anything changes, as it must
+	/// for controllers to get the same initial state a real switcher of this model sent.
+	public var stateReplaysRecording: Bool {
+		SwitcherState(recording: initialState, protocolVersion: protocolNumber).packets == initialState
+	}
+
+	/// Frames per second, from the recording's `VidM` video mode (atem-connection's `VideoMode` numbering). Defaults to 25.
+	var frameRate: Double {
+		guard let vidM = Self.command("VidM", in: initialState) else { return 25 }
+		switch initialState[vidM.packet][vidM.data.lowerBound] {
+		case 8, 14, 20: return 24000 / 1001
+		case 9, 15, 21: return 24
+		case 1, 3, 6, 10, 16, 22: return 25
+		case 0, 2, 7, 11, 17, 23: return 30000 / 1001
+		case 26: return 30
+		case 4, 12, 18, 24: return 50
+		case 5, 13, 19, 25: return 60000 / 1001
+		case 27: return 60
+		default: return 25
 		}
 	}
 

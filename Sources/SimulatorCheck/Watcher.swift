@@ -1,0 +1,66 @@
+import Foundation
+import Atem
+import Simulation
+
+/// A controller connection that keeps every state message it gets of the titles below, for checks to wait on.
+final class Watcher {
+	enum PrgI: Title { static let title = Message.Title(string: "PrgI") }
+	enum PrvI: Title { static let title = Message.Title(string: "PrvI") }
+	enum TrPs: Title { static let title = Message.Title(string: "TrPs") }
+	enum TrSS: Title { static let title = Message.Title(string: "TrSS") }
+	enum TMxP: Title { static let title = Message.Title(string: "TMxP") }
+	enum FtbS: Title { static let title = Message.Title(string: "FtbS") }
+	enum DskS: Title { static let title = Message.Title(string: "DskS") }
+	enum InPr: Title { static let title = Message.Title(string: "InPr") }
+	// Commands the checks send.
+	enum CTMx: Title { static let title = Message.Title(string: "CTMx") }
+	enum CTTp: Title { static let title = Message.Title(string: "CTTp") }
+	enum CPvI: Title { static let title = Message.Title(string: "CPvI") }
+	enum DCut: Title { static let title = Message.Title(string: "DCut") }
+	enum DAut: Title { static let title = Message.Title(string: "DAut") }
+	enum FtbC: Title { static let title = Message.Title(string: "FtbC") }
+	enum FtbA: Title { static let title = Message.Title(string: "FtbA") }
+	enum DDsA: Title { static let title = Message.Title(string: "DDsA") }
+	enum CInL: Title { static let title = Message.Title(string: "CInL") }
+
+	private let lock = NSLock()
+	private var received = [String: [[UInt8]]]()
+	private var controller: Controller!
+
+	init() throws {
+		controller = try Controller(forSwitcherAt: "127.0.0.1") { [self] switcher in
+			record(PrgI.self, switcher); record(PrvI.self, switcher); record(TrPs.self, switcher); record(TrSS.self, switcher)
+			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(InPr.self, switcher)
+		}
+	}
+
+	private func record<T: Title>(_: T.Type, _ switcher: ControllerConnection) {
+		switcher.when { [self] (message: Raw<T>) in
+			lock.withLock { received[T.title.description, default: []].append(message.data) }
+		}
+	}
+
+	func send<T: Title>(_: T.Type, _ data: [UInt8]) {
+		controller.send(message: Raw<T>(data))
+	}
+
+	/// Every message of `title` received so far, oldest first.
+	func messages(_ title: String) -> [[UInt8]] {
+		lock.withLock { received[title] ?? [] }
+	}
+
+	/// The latest message of `title` whose first byte (mix effect, keyer …) is `index`.
+	func latest(_ title: String, index: UInt8 = 0) -> [UInt8]? {
+		messages(title).last { $0.first == index }
+	}
+
+	/// Polls until `condition` holds, failing the check after `seconds`.
+	func wait(_ seconds: Double, _ what: @autoclosure () -> String, until condition: () -> Bool) {
+		let deadline = Date() + seconds
+		while !condition() {
+			if Date() > deadline { check(false, what()) }
+			Thread.sleep(forTimeInterval: 0.01)
+		}
+	}
+}
+
