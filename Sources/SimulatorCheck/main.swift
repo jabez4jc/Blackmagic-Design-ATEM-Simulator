@@ -170,6 +170,15 @@ let preview: UInt16 = program == 2 ? 3 : 2
 // Settings through the generated table: mix rate 10 frames, next transition a mix of the background.
 watcher.send(Watcher.CTMx.self, [0, 10, 0, 0])
 watcher.wait(5, "no TMxP with rate 10") { watcher.latest("TMxP")?[1] == 10 }
+// SuperSource box 2: source 3 and x -400 (mask 2 and 4), leaving its size alone; then its border on (mask 1).
+watcher.wait(5, "no initial SSBP for box 2") { watcher.messages("SSBP").contains { $0[0] == 0 && $0[1] == 1 } }
+let box = watcher.messages("SSBP").last { $0[0] == 0 && $0[1] == 1 }!
+watcher.send(Watcher.CSBP.self, [0, 6, 0, 1, 0, 0, 0, 3, 0xfe, 0x70] + [UInt8](repeating: 0, count: 14))
+watcher.wait(5, "no SSBP for box 2 with source 3 and x -400") {
+	watcher.messages("SSBP").last { $0[0] == 0 && $0[1] == 1 }.map { $0[4 ..< 8] == [0, 3, 0xfe, 0x70] && $0[10 ..< 12] == box[10 ..< 12] } ?? false
+}
+watcher.send(Watcher.CSSB.self, [0, 1, 0, 1, 1] + [UInt8](repeating: 0, count: 19))
+watcher.wait(5, "no SSSB for box 2 with its border on") { watcher.messages("SSSB").last { $0[0] == 0 && $0[1] == 1 }?[2] == 1 }
 watcher.send(Watcher.CTTp.self, [3, 0, 0, 1])
 watcher.wait(5, "no TrSS with a mix of the background next") { watcher.latest("TrSS").map { $0[3] == 0 && $0[4] == 1 } ?? false }
 watcher.send(Watcher.CPvI.self, [0, 0, 0, UInt8(preview)])
@@ -257,8 +266,10 @@ macroLatecomer.wait(10, "a new controller didn't get the renamed macro 8") { mac
 // came; a recorded macro downloads in Blackmagic's step format (length, id, fields, little-endian).
 let recordedFile: [UInt8] = [8, 0, 3, 0, 0, 0, UInt8(macroSource), 0] + [8, 0, 7, 0, 5, 0, 0, 0] + [8, 0, 4, 0, 0, 0, 0, 0]
 check(downloadFrame(store: 0xffff, slot: 7) == Data(recordedFile), "macro 8, recorded here, doesn't download as its steps: \(Array(downloadFrame(store: 0xffff, slot: 7)))")
-// Program input, downstream key 1 rate 40, an unknown step, then run macro 8, which takes over the player.
-let macroFile = Data([8, 0, 2, 0, 0, 0, UInt8(preview), 0] + [8, 0, 0x98, 0, 0, 0, 40, 0] + [8, 0, 0xff, 1, 1, 2, 3, 4] + [8, 0, 8, 0, 7, 0, 0, 0])
+// Program input, downstream key 1 rate 40, SuperSource box 2 input 4, an unknown step, then run macro 8, which takes over
+// the player.
+let macroFile = Data([8, 0, 2, 0, 0, 0, UInt8(preview), 0] + [8, 0, 0x98, 0, 0, 0, 40, 0] + [8, 0, 0xbd, 0, 1, 0, 4, 0]
+	+ [8, 0, 0xff, 1, 1, 2, 3, 4] + [8, 0, 8, 0, 7, 0, 0, 0])
 controller.uploadMacro(index: 9, data: macroFile, name: "Uploaded macro", description: "From a file")
 watcher.wait(10, "uploaded macro 10 was never announced") { watcher.messages("MPrp").last.map { macro($0) == (9, true, "Uploaded macro") } ?? false }
 check(watcher.messages("MPrp").last?[3] == 1, "uploaded macro 10's unknown step isn't reported as unsupported")
@@ -270,6 +281,7 @@ watcher.wait(5, "uploaded macro 10 didn't put input \(preview) on program, then 
 		&& watcher.messages("MRPr").last.map { $0[0] == 0 && $0[2] == 0xff } ?? false
 }
 watcher.wait(5, "uploaded macro 10 didn't set downstream key 1's rate to 40") { watcher.messages("DskP").last { $0[0] == 0 }?[2] == 40 }
+watcher.wait(5, "uploaded macro 10 didn't put input 4 in SuperSource box 2") { watcher.messages("SSBP").last { $0[0] == 0 && $0[1] == 1 }?[5] == 4 }
 
 // Recording and streaming (this model records and streams): start, count up, stop.
 func status(_ title: String) -> UInt16 { watcher.messages(title).last.map { UInt16($0[0]) << 8 | UInt16($0[1]) } ?? 0 }
@@ -357,5 +369,5 @@ watcher.wait(5, "media player 1 never looped the clip") {
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes included), cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
 exit(0)

@@ -217,7 +217,7 @@ extension SettingCommand {
 			fields: [Field(bit: 1, set: Slot(1, 64), state: Slot(0, 64)), Field(bit: 2, set: Slot(65, 512), state: Slot(64, 512)), Field(bit: 4, set: Slot(577, 512), state: Slot(576, 512))]),
 		// src/commands/SuperSource/SuperSourceBoxBorderCommand.ts
 		SettingCommand("CSSB", state: "SSSB", protocols: 0x00020020 ..< 0xffffffff, mask: Slot(0, 2),
-			index: [],
+			index: [Pair(set: 2, state: 0, size: 1), Pair(set: 3, state: 1, size: 1)],
 			fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(2, 1)), Field(bit: 2, set: Slot(6, 2), state: Slot(4, 2)), Field(bit: 4, set: Slot(8, 2), state: Slot(6, 2)), Field(bit: 8, set: Slot(10, 2), state: Slot(8, 2)), Field(bit: 16, set: Slot(12, 2), state: Slot(10, 2)), Field(bit: 32, set: Slot(14, 2), state: Slot(12, 2)), Field(bit: 64, set: Slot(16, 2), state: Slot(14, 2)), Field(bit: 128, set: Slot(18, 2), state: Slot(16, 2)), Field(bit: 256, set: Slot(20, 2), state: Slot(18, 2)), Field(bit: 512, set: Slot(22, 2), state: Slot(20, 2))]),
 		// src/commands/SuperSource/SuperSourcePropertiesCommand.ts
 		SettingCommand("CSSc", state: "SSrc", protocols: 0x00000000 ..< 0x0002001c, mask: Slot(0, 4),

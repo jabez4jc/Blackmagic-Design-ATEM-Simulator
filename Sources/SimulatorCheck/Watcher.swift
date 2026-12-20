@@ -12,6 +12,8 @@ final class Watcher {
 	enum FtbS: Title { static let title = Message.Title(string: "FtbS") }
 	enum DskS: Title { static let title = Message.Title(string: "DskS") }
 	enum DskP: Title { static let title = Message.Title(string: "DskP") }
+	enum SSBP: Title { static let title = Message.Title(string: "SSBP") }
+	enum SSSB: Title { static let title = Message.Title(string: "SSSB") }
 	enum InPr: Title { static let title = Message.Title(string: "InPr") }
 	enum MPrp: Title { static let title = Message.Title(string: "MPrp") }
 	enum MRPr: Title { static let title = Message.Title(string: "MRPr") }
@@ -33,6 +35,8 @@ final class Watcher {
 	enum TlSr: Title { static let title = Message.Title(string: "TlSr") }
 	// Commands the checks send.
 	enum CTMx: Title { static let title = Message.Title(string: "CTMx") }
+	enum CSBP: Title { static let title = Message.Title(string: "CSBP") }
+	enum CSSB: Title { static let title = Message.Title(string: "CSSB") }
 	enum CTTp: Title { static let title = Message.Title(string: "CTTp") }
 	enum CPvI: Title { static let title = Message.Title(string: "CPvI") }
 	enum DCut: Title { static let title = Message.Title(string: "DCut") }
@@ -62,7 +66,7 @@ final class Watcher {
 	init() throws {
 		controller = try Controller(forSwitcherAt: "127.0.0.1") { [self] switcher in
 			record(PrgI.self, switcher); record(PrvI.self, switcher); record(TlIn.self, switcher); record(TlSr.self, switcher); record(TrPs.self, switcher); record(TrSS.self, switcher)
-			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(DskP.self, switcher); record(InPr.self, switcher)
+			record(TMxP.self, switcher); record(FtbS.self, switcher); record(DskS.self, switcher); record(DskP.self, switcher); record(SSBP.self, switcher); record(SSSB.self, switcher); record(InPr.self, switcher)
 			record(MPrp.self, switcher); record(MRPr.self, switcher); record(MRcS.self, switcher)
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
 			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)

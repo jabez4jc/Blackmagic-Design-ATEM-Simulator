@@ -135,7 +135,10 @@ def main(root):
                 shared = [f for f in w["fields"] if f in s["fields"]]
                 index = []
                 for position, (name, offset, size) in enumerate(w["index"]):
+                    # By name, else by position; else the index listed by hand in INDEX (fields atem-connection keeps among the properties).
+                    listed = [(None, o, n) for o, n in INDEX.get(target["title"], [])]
                     match = next((x for x in s["index"] if x[0] == name), s["index"][position] if position < len(s["index"]) else None)
+                    match = match or (listed[position] if position < len(listed) else None)
                     if match:
                         index.append((offset, match[1], min(size, match[2])))
                 fields = [(w["flags"].get(f), w["fields"][f], s["fields"][f]) for f in shared]

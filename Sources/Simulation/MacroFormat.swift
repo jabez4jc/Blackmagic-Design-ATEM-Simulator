@@ -1,7 +1,7 @@
 /// Blackmagic's macro file format, for the common steps: switching, transitions and their rates, upstream and downstream keys,
-/// fade to black, aux outputs, media players, classic and Fairlight audio levels, running another macro, pauses and user
-/// waits. A file is steps back to back, each a length (UInt16, counting the whole step), an operation id (UInt16), then the
-/// operation's fields, all little-endian. Ids, sizes and field offsets were read from ATEM Software Control's macro operation
+/// fade to black, aux outputs, SuperSource boxes, media players, classic and Fairlight audio levels, running another macro,
+/// pauses and user waits. A file is steps back to back, each a length (UInt16, counting the whole step), an operation id
+/// (UInt16), then the operation's fields, all little-endian. Ids, sizes and field offsets were read from ATEM Software Control's macro operation
 /// classes and checked against the steps it shows when it saves a switcher's settings. Each step maps to the protocol command
 /// that does the same thing (layouts from Sofie atem-connection). Steps of any other kind are skipped and reported as
 /// unsupported, the way a switcher reports operations it can't run.
@@ -73,6 +73,9 @@ enum MacroFormat {
 		case 0x9b: command = ("CDsT", [u8(4), u8(5), 0, 0])
 		case 0xa5: command = ("FtbC", [1, u8(4), rate(u16(6)), 0])
 		case 0xa7: command = ("FtbA", [u8(4), 0, 0, 0])
+		// SuperSource 1's boxes: CSBP mask (UInt16), SuperSource, box, enabled, -, source (UInt16) …
+		case 0xbc: command = ("CSBP", [0, 1, 0, u8(4), u8(5), 0, 0, 0] + [UInt8](repeating: 0, count: 16))
+		case 0xbd: command = ("CSBP", [0, 2, 0, u8(4), 0, 0] + be(u16(6), 2) + [UInt8](repeating: 0, count: 16))
 		case 0xc6: command = ("CAMI", [1, 0] + be(u16(4), 2) + [u8(6), 0, 0, 0, 0, 0, 0, 0])
 		case 0xc7: command = ("CAMI", [2, 0] + be(u16(4), 2) + [0, 0] + be(u16(6), 2) + [0, 0, 0, 0])
 		case 0xc9: command = ("CAMM", [1, 0] + be(u16(4), 2) + [0, 0, 0, 0])
@@ -145,6 +148,9 @@ enum MacroFormat {
 		case "CDsT": add(true, 0x9b, [data[0], data[1], 0, 0])
 		case "FtbC": add(true, 0xa5, [data[1], 0] + le(Int(data[2]), 2))
 		case "FtbA": add(true, 0xa7, [data[0], 0, 0, 0])
+		case "CSBP" where data[2] == 0:
+			add(mask(1, 2), 0xbc, [data[3], data[4], 0, 0])
+			add(mask(2, 2), 0xbd, [data[3], 0] + be16(6))
 		case "CAMI":
 			add(mask(1), 0xc6, be16(2) + [data[4], 0])
 			add(mask(2), 0xc7, be16(2) + be16(6))

@@ -149,10 +149,24 @@ final class SwitcherState {
 	}
 }
 
-/// Answers every settings command in the generated table: the fields its mask selects are copied into its state message,
-/// which is then sent to every connected controller.
+extension SettingCommand {
+	/// Settings commands the generator leaves out because atem-connection lays them out by protocol version. Every
+	/// recording here is protocol 2.28 or later.
+	static let handWritten = [
+		// CSBP: mask (UInt16), SuperSource, box, enabled, -, source, x, y, size, cropped, -, crop top, bottom, left, right;
+		// SSBP has the same fields two bytes earlier (SuperSource, box, enabled, -, source …).
+		SettingCommand("CSBP", state: "SSBP", protocols: 0x0002_001c ..< 0xffff_ffff, mask: Slot(0, 2),
+		               index: [Pair(set: 2, state: 0, size: 1), Pair(set: 3, state: 1, size: 1)],
+		               fields: [(2, 1), (4, 2), (6, 2), (8, 2), (10, 2), (12, 1), (14, 2), (16, 2), (18, 2), (20, 2)].enumerated().map {
+		               	Field(bit: 1 << UInt64($0.offset), set: Slot($0.element.0 + 2, $0.element.1), state: Slot($0.element.0, $0.element.1))
+		               }),
+	]
+}
+
+/// Answers every settings command in the generated and hand-written tables: the fields its mask selects are copied into
+/// its state message, which is then sent to every connected controller.
 func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, onChange: @escaping () -> Void) {
-	let commands = SettingCommand.generated.filter { $0.protocols.contains(state.protocolVersion) }
+	let commands = (SettingCommand.generated + SettingCommand.handWritten).filter { $0.protocols.contains(state.protocolVersion) }
 	for (title, group) in Dictionary(grouping: commands, by: \.title) {
 		controllers.when(title: title) { data, _ in
 			let data = Array(data)
