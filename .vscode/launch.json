@@ -1,0 +1,64 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Debug AtemSimulator",
+            "target": "AtemSimulator",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug AtemSimulator"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Release AtemSimulator",
+            "target": "AtemSimulator",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release AtemSimulator"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Debug UploadCheck",
+            "target": "UploadCheck",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug UploadCheck"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Release UploadCheck",
+            "target": "UploadCheck",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release UploadCheck"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Debug SimulatorCheck",
+            "target": "SimulatorCheck",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug SimulatorCheck"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Release SimulatorCheck",
+            "target": "SimulatorCheck",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release SimulatorCheck"
+        }
+    ]
+}
