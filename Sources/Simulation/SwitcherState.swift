@@ -212,6 +212,10 @@ func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, 
 				if command.state == "TrSS", message.count >= 5, state["TrPs", UInt64(message[0])].map({ $0.count > 1 && $0[1] == 0 }) ?? true {
 					message = state.update("TrSS", index: [UInt64(message[0])], length: message.count) { $0[1] = $0[3]; $0[2] = $0[4] }
 				}
+				// InPr byte 26: the names are the defaults. Renaming clears it.
+				if command.title == "CInL", data[0] & 3 != 0, message.count > 26 {
+					message = state.update("InPr", index: [message.integer(at: Slot(0, 2))], length: message.count) { $0[26] = 0 }
+				}
 				controllers.send(title: command.state, data: message)
 			}
 			onChange()

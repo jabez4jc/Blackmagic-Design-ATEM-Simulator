@@ -59,6 +59,10 @@ final class Watcher {
 	enum DSTR: Title { static let title = Message.Title(string: "DSTR") }
 	enum SFKF: Title { static let title = Message.Title(string: "SFKF") }
 	enum RFlK: Title { static let title = Message.Title(string: "RFlK") }
+	enum RFKF: Title { static let title = Message.Title(string: "RFKF") }
+	enum FCut: Title { static let title = Message.Title(string: "FCut") }
+	enum RInL: Title { static let title = Message.Title(string: "RInL") }
+	enum CLMP: Title { static let title = Message.Title(string: "CLMP") }
 	enum CFSP: Title { static let title = Message.Title(string: "CFSP") }
 	enum RICE: Title { static let title = Message.Title(string: "RICE") }
 	enum SRsv: Title { static let title = Message.Title(string: "SRsv") }

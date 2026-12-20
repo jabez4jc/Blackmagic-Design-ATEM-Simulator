@@ -3,7 +3,7 @@
 // - a still upload (the same lock → FTSD → FTCD/FTDa → FTDC exchange ATEM Software Control uses) is reassembled, decoded and announced,
 // - downloads (FTSU → FTDa/FTUA … → FTDC, which ATEM Software Control uses for thumbnails) return the uploaded still, and a placeholder for recorded clips,
 // - multiview changes are applied to the recorded state and broadcast back,
-// - settings commands, cut, auto, fade to black, downstream key auto and input names behave as on a switcher,
+// - settings commands, cut, auto, fade to black and cut, downstream key auto and input names behave as on a switcher,
 //   and controllers that connect later get the current state.
 // Run with `swift run SimulatorCheck` while the app is NOT running (both use UDP 9910). Exits non-zero on failure.
 import Foundation
@@ -223,7 +223,7 @@ watcher.send(Watcher.DSTR.self, [])
 Thread.sleep(forTimeInterval: 0.3)
 check(watcher.messages("DSTV").last! == stoppedAt, "a stopped display clock moved to \(watcher.messages("DSTV").last!)")
 
-// Fly key 1: store its DVE settings as keyframe A, run to full screen, then back to A.
+// Fly key 1: store its DVE settings as keyframe A, run to full screen, back to A, then clear A.
 watcher.wait(5, "no initial KeDV for key 1") { watcher.messages("KeDV").contains { $0[0] == 0 && $0[1] == 0 } }
 let keyA = watcher.messages("KeDV").last { $0[0] == 0 && $0[1] == 0 }!
 watcher.send(Watcher.SFKF.self, [0, 0, 1, 0])
@@ -239,6 +239,8 @@ watcher.send(Watcher.RFlK.self, [0, 0, 0, 0, 1, 0, 0, 0])
 watcher.wait(5, "key 1 didn't fly back to keyframe A") {
 	watcher.messages("KeDV").last { $0[0] == 0 && $0[1] == 0 }?[4 ..< 24] == keyA[4 ..< 24] && watcher.messages("KeFS").last { $0[0] == 0 && $0[1] == 0 }?[6] == 1
 }
+watcher.send(Watcher.RFKF.self, [0, 0, 1, 0])
+watcher.wait(5, "keyframe A wasn't cleared") { watcher.messages("KeFS").last { $0[0] == 0 && $0[1] == 0 }?[2] == 0 }
 
 // Resets: a Fairlight source's equaliser gain (CFSP mask 16) goes back to the recording's with RICE.
 let fairlightSource = watcher.messages("FASP").first!
@@ -301,6 +303,11 @@ watcher.send(Watcher.FtbA.self, [0, 0, 0, 0])
 watcher.wait(5, "never faded to black") { watcher.latest("FtbS").map { $0[1] == 1 && $0[2] == 0 } ?? false }
 watcher.send(Watcher.FtbA.self, [0, 0, 0, 0])
 watcher.wait(5, "never faded back up") { watcher.latest("FtbS").map { $0[1] == 0 && $0[2] == 0 } ?? false }
+// Fade to black cut: mix effect, fully black.
+watcher.send(Watcher.FCut.self, [0, 1, 0, 0])
+watcher.wait(5, "never cut to black") { watcher.latest("FtbS").map { $0[1] == 1 && $0[2] == 0 } ?? false }
+watcher.send(Watcher.FCut.self, [0, 0, 0, 0])
+watcher.wait(5, "never cut back from black") { watcher.latest("FtbS").map { $0[1] == 0 && $0[2] == 0 } ?? false }
 
 // Downstream key 1 Auto, on air (protocol 2.29+ layout: flag, keyer, towards on air).
 watcher.send(Watcher.DDsA.self, [1, 0, 1, 0])
@@ -317,6 +324,10 @@ let latecomer = try Watcher()
 latecomer.wait(10, "a new controller got program \(source(latecomer.latest("PrgI"))), not \(program), or the old input name") {
 	source(latecomer.latest("PrgI")) == program && latecomer.messages("InPr").contains { $0[1] == 1 && name(of: $0) == "Check camera" }
 }
+// Reset input 1's names: back to the recorded ones.
+let recordedName = name(of: watcher.messages("InPr").first { $0[1] == 1 }!)
+watcher.send(Watcher.RInL.self, [0, 1, 0, 0])
+watcher.wait(5, "input 1's name was never reset to \(recordedName)") { watcher.messages("InPr").last { $0[1] == 1 }.map { name(of: $0) == recordedName } ?? false }
 
 // Macros: record macro 8 (preview, 5-frame pause, cut), switch away, run it, then rename it.
 func padded(_ bytes: [UInt8]) -> [UInt8] { bytes + Array(repeating: 0, count: (4 - bytes.count % 4) % 4) }
@@ -455,5 +466,11 @@ watcher.wait(5, "media player 1 never looped the clip") {
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, and new controllers get the current state")
+// Clear the media pool: every still and the clip.
+watcher.send(Watcher.CLMP.self, [])
+watcher.wait(5, "the media pool was never cleared") {
+	stillSlots().values.allSatisfy { $0[4] == 0 } && watcher.messages("MPCS").last { $0[0] == 0 }.map { $0[1] == 0 } ?? false
+}
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, and new controllers get the current state")
 exit(0)

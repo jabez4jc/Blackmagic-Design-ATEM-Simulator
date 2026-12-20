@@ -30,6 +30,13 @@ final class FlyKeys {
 			})
 			send("KeFS", flyState(data[0], data[1]) { $0[Int(data[2]) + 1] = 1 })
 		}
+		// RFKF: mix effect, keyer, keyframe (1 A, 2 B): clears a stored keyframe. Not in atem-connection; read from
+		// BMDSwitcherAPI's CBMDSwitcherKeyFlyParameters::ClearKeyFrame.
+		controllers.when(title: "RFKF") { [self] data, _ in
+			let data = Array(data)
+			guard data.count >= 3, (1 ... 2).contains(data[2]) else { return }
+			send("KeFS", flyState(data[0], data[1]) { $0[Int(data[2]) + 1] = 0 })
+		}
 		// RFlK: -, mix effect, keyer, -, keyframe (1 A, 2 B, 3 full, 4 infinity), direction (for infinity).
 		controllers.when(title: "RFlK") { [self] data, _ in
 			let data = Array(data)
@@ -44,6 +51,7 @@ final class FlyKeys {
 	}
 
 	/// KeFS: mix effect, keyer, A stored, B stored, -, -, at keyframe (1 A, 2 B, 4 full, 8 infinity), infinity direction.
+	/// The at-keyframe bits are as BMDSwitcherAPI's CBMDSwitcherKeyFlyParameters::IsAtKeyFrames reads them.
 	private func flyState(_ me: UInt8, _ keyer: UInt8, _ change: (inout [UInt8]) -> Void) -> [UInt8] {
 		state.update("KeFS", index: [UInt64(me), UInt64(keyer)], length: 8, change)
 	}
@@ -54,7 +62,8 @@ final class FlyKeys {
 		var target = start
 		switch keyframe {
 		case 1, 2:
-			guard let stored = state["KKFP", UInt64(me), UInt64(keyer), UInt64(keyframe)], stored.count >= 52 else { return }
+			guard state["KeFS", UInt64(me), UInt64(keyer)].map({ $0.count > 3 && $0[Int(keyframe) + 1] != 0 }) == true,
+			      let stored = state["KKFP", UInt64(me), UInt64(keyer), UInt64(keyframe)], stored.count >= 52 else { return }
 			for (from, to, size) in Self.keyframeFields { target.replaceSubrange(from ..< from + size, with: stored[to ..< to + size]) }
 		case 3:
 			target.write(1000, at: Slot(4, 4)); target.write(1000, at: Slot(8, 4))

@@ -118,8 +118,8 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 		uploads.clear(slot: UInt16(slot), broadcastTo: controllers)
 	}
 	// CMPC: clip. MPCS: clip, used, name (64), frame count (UInt16). Its frames are MPfe in bank clip + 1.
-	controllers.when(title: "CMPC") { data, _ in
-		guard let clip = data.first, state["MPCS", UInt64(clip)] != nil else { return }
+	func clear(clip: UInt8) {
+		guard state["MPCS", UInt64(clip)] != nil else { return }
 		uploads.clear(clip: Int(clip))
 		controllers.send(title: "MPCS", data: state.update("MPCS", index: [UInt64(clip)], length: 68) {
 			$0.replaceSubrange(1 ..< min($0.count, 68), with: [UInt8](repeating: 0, count: min($0.count, 68) - 1))
@@ -127,6 +127,18 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 		for frame in state.all("MPfe") where frame.count >= 5 && frame[0] == clip + 1 && frame[4] != 0 {
 			controllers.send(title: "MPfe", data: state.update("MPfe", index: [UInt64(frame[0]), frame.integer(at: Slot(2, 2))], length: 24) { $0[4] = 0 })
 		}
+	}
+	controllers.when(title: "CMPC") { data, _ in
+		guard let clip = data.first else { return }
+		clear(clip: clip)
+	}
+	// CLMP: no fields. Empties every still and clip. Not in atem-connection; read from BMDSwitcherAPI's
+	// CBMDSwitcherMediaPool::Clear.
+	controllers.when(title: "CLMP") { _, _ in
+		for still in state.all("MPfe") where still.count >= 5 && still[0] == 0 && still[4] != 0 {
+			uploads.clear(slot: UInt16(still.integer(at: Slot(2, 2))), broadcastTo: controllers)
+		}
+		for clip in state.all("MPCS") where clip.count >= 2 && clip[1] != 0 { clear(clip: clip[0]) }
 	}
 	// SMPC: mask, clip, name (64), frame count (UInt16) → MPCS.
 	controllers.when(title: "SMPC") { data, _ in

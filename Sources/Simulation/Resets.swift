@@ -67,4 +67,12 @@ func simulateResets(_ controllers: SwitcherConnections, state: SwitcherState, on
 		if !parts.isEmpty { restore("KACk", [UInt64(data[0]), UInt64(data[1])], parts) }
 		onChange()
 	}
+	// RInL: input (UInt16). Puts back the input's long and short names (InPr: input, long name, short name, ..., names are
+	// the defaults at 26). Not in atem-connection; read from BMDSwitcherAPI's CBMDSwitcherInput::ResetNames.
+	controllers.when(title: "RInL") { data, _ in
+		let data = Array(data)
+		guard data.count >= 2 else { return }
+		restore("InPr", [data.integer(at: Slot(0, 2))], [Slot(2, 20), Slot(22, 4), Slot(26, 1)])
+		onChange()
+	}
 }

@@ -35,6 +35,18 @@ final class Transitions {
 			guard let me = data.first else { return }
 			fadeToBlack(me)
 		}
+		// FCut: mix effect, fully black. Cuts straight to (or out of) black. Not in atem-connection; read from
+		// BMDSwitcherAPI's CBMDSwitcherMixEffectBlock::SetFadeToBlackFullyBlack.
+		controllers.when(title: "FCut") { [self] data, _ in
+			let data = Array(data)
+			guard data.count >= 2, running["ftb\(data[0])"] == nil else { return }
+			let index = UInt64(data[0]), frames = max(1, state["FtbP", index].map { Int($0[1]) } ?? 25)
+			send("FtbS", state.update("FtbS", index: [index], length: 4) {
+				$0[1] = data[1] != 0 ? 1 : 0
+				$0[2] = 0
+				$0[3] = UInt8(clamping: frames)
+			})
+		}
 		controllers.when(title: "FtbC") { [self] data, _ in // mask, mix effect, rate
 			let data = Array(data)
 			guard data.count >= 3 else { return }
