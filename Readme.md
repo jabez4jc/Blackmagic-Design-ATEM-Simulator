@@ -6,6 +6,66 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 
 ![The simulator window, acting as an ATEM Mini Extreme ISO G2](Screenshots/simulator-window.png)
 
+## A tour
+
+Everything below is ATEM Software Control 11.0.2 (or the simulator) running against the simulator as an ATEM Mini Extreme ISO G2, unless a caption says otherwise. Nothing here is mocked up: the simulator answers each control the way the switcher would.
+
+### Pick a switcher
+
+Choose any of the 15 models from the **Model** menu. Each replays what the real switcher sent, so ATEM Software Control shows that model's M/E blocks, inputs, keyers and settings. Here is the Constellation 8K, with its four mix effects and its own input names:
+
+![ATEM Software Control connected to the simulator as an ATEM Constellation 8K](Screenshots/software-control-constellation-8k.png)
+
+### Switch, key and transition
+
+Cut, Auto, the T-bar, fade to black, upstream and downstream keys, transition styles and rates all work, and tally follows program and preview. Here Key 1 (a pattern key with Camera 1 as its fill) is on air over Camera 3, so program and Key 1 show red:
+
+![Key 1 on air over Camera 3 in ATEM Software Control](Screenshots/software-control-keys.png)
+
+The simulator's multiview window draws the same picture: Camera 1 through the pattern key, over Camera 3, in the Program window.
+
+![The Program window of the multiview, showing a pattern key of Camera 1 over Camera 3](Screenshots/multiview-key.png)
+
+SuperSource boxes are drawn too, with their borders and crops:
+
+![The Program window of the multiview, showing two SuperSource boxes](Screenshots/multiview-supersource.png)
+
+### Audio and cameras
+
+Controllers that open the Audio page get live level meters ten times a second, on Fairlight and classic mixers alike; they follow gain, faders and on/AFV state.
+
+![ATEM Software Control's Audio page with live Fairlight level meters](Screenshots/software-control-audio.png)
+
+The Camera page lists the simulated cameras. Changing a camera setting (lens, video, colour correction) is reported back to every controller, as a switcher does once the camera confirms it.
+
+![ATEM Software Control's Camera page](Screenshots/software-control-camera.png)
+
+### Streaming and recording
+
+Live Stream and Record go through the same states as on a switcher (starting, on air or recording, stopping), the durations count up, and the disk's recording time counts down. Nothing is written or streamed.
+
+![Live Stream on air, with the duration counting](Screenshots/software-control-stream.png)
+
+![ISO recording with the duration counting, while streaming is on air](Screenshots/software-control-record.png)
+
+### HyperDeck
+
+The decks in the model's recording can have their clip chosen and play, stop, shuttle, jog, cue and loop, with the time elapsed and remaining counting as they play.
+
+![ATEM Software Control's HyperDeck panel playing a clip](Screenshots/software-control-hyperdeck.png)
+
+### Settings
+
+Settings dialogs write to the switcher state and are sent back to every controller, such as the video standard:
+
+![ATEM Software Control's General settings](Screenshots/software-control-settings.png)
+
+and the multiview: each window's source, labels, audio meters and safe area, the layout, and borders. The multiview window in the simulator follows them.
+
+![ATEM Software Control's Multiview settings](Screenshots/software-control-settings-multiview.png)
+
+The rest of what the simulator does (macros, the startup state, flying keys, clocks, resets, still capture, clip upload and more) is listed under **Features** and described in the sections below. The media pool and the multiview window are pictured under **Media pool** and **Multiview**.
+
 ## Features
 
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
