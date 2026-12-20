@@ -3,6 +3,7 @@
 //  Atem
 //
 //  Created by Damiaan on 26/05/18.
+import Foundation
 //
 
 /// A utility to parse `RawMessage`s and call their attached handlers within a certain context.
@@ -77,7 +78,7 @@ public class MessageParser {
 	fileprivate final func message(from bytes: RawMessage) throws -> (Message.Deserializable, Any)? {
 		let titlePosition = Message.Title.position.advanced(by: bytes.startIndex)
 		let title = UInt32(from: bytes[titlePosition])
-//		print(String(bytes: bytes[titlePosition], encoding: .utf8))
+		if ProcessInfo.processInfo.environment["ATEM_TRACE"] != nil { FileHandle.standardError.write(Data("<- \(String(decoding: bytes[titlePosition], as: UTF8.self)) \(bytes[titlePosition.endIndex...].prefix(16).map { String(format: "%02x", $0) }.joined())\n".utf8)) }
 		if let handler = handlerRegister[title] {
 			let type = eventRegister[title]!
 			let message = try type.init(with: bytes[titlePosition.endIndex...])

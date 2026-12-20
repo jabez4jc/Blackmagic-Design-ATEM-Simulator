@@ -10,6 +10,7 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
 - **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and shows each multiview's layout and window sources in the simulator window.
 - **Switching**: follows program, preview, transition position and aux output changes.
+- **Network discovery**: advertises itself over Bonjour like a real switcher, so it appears in ATEM Software Control's list of switchers on the network.
 - **No Xcode needed**: builds with the Command Line Tools and runs natively on Apple Silicon and Intel Macs.
 
 ## Requirements
@@ -24,7 +25,17 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 swift run -c release
 ```
 
-The simulator window opens and the simulator starts listening on UDP port 9910. In ATEM Software Control, connect to `127.0.0.1`.
+The simulator window opens and the simulator starts listening on UDP port 9910 on every network interface.
+
+- **ATEM Software Control** lists it under **ATEM Switchers on Network** as "*model* Simulator", for example "ATEM Mini Extreme ISO Simulator". Pick it there, or enter an IP address.
+- **Apps on the same Mac** can connect to `127.0.0.1`.
+- **Apps on other devices** can connect to this Mac's local network IP address (System Settings › Network).
+
+Several apps can be connected at once, as with a real switcher.
+
+### Network discovery
+
+While it's on, the simulator registers a Bonjour `_blackmagic._tcp` service on port 9910, with the TXT record fields real switchers publish: `class=AtemSwitcher`, `name`, `device name`, `protocol version`, `release version` and `unique id`. Each model gets its own stable `unique id`, so changing the model looks like a different switcher. To see the advertisement, run `dns-sd -B _blackmagic._tcp`.
 
 ## Switcher models
 
@@ -48,7 +59,11 @@ All 15 connect in ATEM Software Control 11.0.2.
 
 Upload a still from ATEM Software Control's Media page. When the transfer finishes, the simulator tells ATEM Software Control which slot is filled, under the still's name. The decoded image then appears under **Media pool stills** in the simulator window, so you can see exactly what arrived.
 
-Stills are decoded as 10-bit BT.709 studio-range YUV, the format ATEM uses. Clips, clearing slots and downloading stills aren't supported.
+Stills are decoded as 10-bit BT.709 studio-range YUV, the format ATEM uses.
+
+ATEM Software Control downloads each still, and the middle frame of each clip, to draw the Media page thumbnails. An uploaded still comes back exactly as it was sent. The recordings list stills and clips by name only, without image data, so those thumbnails are plain colour placeholders.
+
+Uploading clips and clearing slots aren't supported.
 
 ## Multiview
 
@@ -61,7 +76,7 @@ Each model starts from the multiview settings in its recording, and replies use 
 - The simulator sends no video, so it can't show program output or render the multiview picture.
 - Media pool and multiview changes last until the simulator restarts. A reconnecting ATEM Software Control gets the model's recorded state again.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
-- Media pool uploads and multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's own Media page and multiview settings.
+- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page.
 
 ## Checking the simulator
 
@@ -69,10 +84,11 @@ Each model starts from the multiview settings in its recording, and replies use 
 swift run SimulatorCheck
 ```
 
-Drives the simulator over UDP with Swift-Atem's controller and checks three things:
+Drives the simulator over UDP with Swift-Atem's controller and checks four things:
 
 - every bundled recording loads;
 - a 1080p still upload is reassembled, decoded and announced back, using the same exchange ATEM Software Control uses;
+- downloading that still returns the uploaded data, and a recorded clip frame returns a placeholder;
 - multiview source, layout and overlay changes are applied and broadcast, and the parts a change doesn't cover are left alone.
 
 Quit the app first, because both use UDP port 9910.

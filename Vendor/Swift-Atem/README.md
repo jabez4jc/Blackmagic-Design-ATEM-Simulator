@@ -14,4 +14,6 @@ Local changes:
 
 - **Switcher model selection.** In `Switcher.swift`, `Switcher.init` takes an `initialState` (the message payloads sent to each controller that connects); the built-in state (`initialMessages`) is now public. A client is now dropped only once 500 packets are unacknowledged, up from 50, because larger switchers such as the Constellation 8K send about 80 packets of initial state before the first acknowledgement.
 
+- **Message trace.** In `MessageHandler.swift`, setting the `ATEM_TRACE` environment variable prints the title and first 16 data bytes of every incoming message to standard error.
+
 Drop this folder and go back to the upstream package once a release includes equivalent fixes.

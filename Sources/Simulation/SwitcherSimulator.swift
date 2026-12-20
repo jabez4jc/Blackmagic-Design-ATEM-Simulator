@@ -48,7 +48,7 @@ public func simulateSwitcher(
 		if locking { connection.send(Did.ObtainLock(store: request.store)) }
 		controllers.send(Did.ChangeLock(store: request.store, isLocked: locking))
 	}
-	let uploads = StillUploads(onStill: onStill)
+	let uploads = StillUploads(onStill: onStill, frameSize: model.frameSize)
 	controllers.when { (start: Do.StartDataTransfer, connection) in
 		uploads.start(start, from: connection)
 	}
@@ -58,9 +58,16 @@ public func simulateSwitcher(
 	controllers.when { (chunk: Do.TransferData, connection) in
 		uploads.receive(chunk, from: connection, broadcastTo: controllers)
 	}
+	// Media pool download, which ATEM Software Control uses for its thumbnails.
+	controllers.when { (request: Raw<Titles.FTSU>, connection) in
+		uploads.download(request.data, to: connection)
+	}
+	controllers.when { (ack: Raw<Titles.FTUA>, connection) in
+		uploads.acknowledge(ack.data, from: connection)
+	}
 }
 
-/// In-flight still uploads. Only touched from the switcher's event loop.
+/// Still uploads and downloads. Only touched from the switcher's event loop.
 final class StillUploads {
 	static let chunkSize: UInt16 = 1396
 	static let chunksPerRequest: UInt16 = 20
@@ -95,10 +102,15 @@ final class StillUploads {
 	}
 
 	private var uploads = [UInt16: Upload]()
+	/// Run-length encoded data of uploaded stills, by slot, to send back when a controller downloads them.
+	private var stored = [UInt16: Data]()
+	/// Downloads in flight, by transfer ID: the chunks still to send, and how many sent chunks await an acknowledgement.
+	private var downloads = [UInt16: (chunks: ArraySlice<[UInt8]>, unacknowledged: Int)]()
 	private let onStill: (Still) -> Void
+	private let frameSize: (width: Int, height: Int)
 
-	init(onStill: @escaping (Still) -> Void) {
-		self.onStill = onStill
+	init(onStill: @escaping (Still) -> Void, frameSize: (width: Int, height: Int)) {
+		(self.onStill, self.frameSize) = (onStill, frameSize)
 	}
 
 	func start(_ start: Do.StartDataTransfer, from connection: ConnectionState) {
@@ -128,6 +140,7 @@ final class StillUploads {
 		}
 
 		uploads[chunk.transferID] = nil
+		stored[upload.start.frameNumber] = upload.data
 		connection.send(Did.FinishDataTransfer(id: chunk.transferID))
 		controllers.send(MediaPoolStill(slot: upload.start.frameNumber, name: upload.name, hash: upload.hash))
 
@@ -140,6 +153,61 @@ final class StillUploads {
 			height: pixels / width,
 			rgba: Media.decodeRunLength(yuvData: upload.data, uncompressedByteCount: Int(upload.start.size))
 		))
+	}
+
+	/// `FTSU`: transfer ID (UInt16), store (UInt16), 2 unused bytes, slot or clip frame (UInt16), type (UInt16).
+	/// Answered with one `FTDa` chunk per `FTUA` acknowledgement, then `FTDC`.
+	func download(_ request: [UInt8], to connection: ConnectionState) {
+		guard request.count >= 8 else { return }
+		let id = UInt16(request[0]) << 8 | UInt16(request[1])
+		let store = UInt16(request[2]) << 8 | UInt16(request[3])
+		let slot = UInt16(request[6]) << 8 | UInt16(request[7])
+		// Store 0 is the stills; store n is clip n's frames, which are never uploaded here, so they always get a placeholder.
+		// (Answering "not found" instead makes ATEM Software Control retry without end.)
+		let uploaded = store == 0 ? stored[slot] : nil
+		let data = [UInt8](uploaded ?? Self.placeholder(colour: Int(store) + Int(slot), pixels: frameSize.width * frameSize.height))
+		downloads[id] = (stride(from: 0, to: data.count, by: Self.downloadChunkSize)
+			.map { Array(data[$0 ..< min($0 + Self.downloadChunkSize, data.count)]) }[...], 0)
+		for _ in 0 ..< Self.downloadWindow { sendNextChunk(id, to: connection) }
+	}
+
+	/// `FTUA`: transfer ID (UInt16), slot (UInt8).
+	func acknowledge(_ ack: [UInt8], from connection: ConnectionState) {
+		guard ack.count >= 2 else { return }
+		let id = UInt16(ack[0]) << 8 | UInt16(ack[1])
+		guard var download = downloads[id] else { return }
+		download.unacknowledged -= 1
+		downloads[id] = download
+		if download.chunks.isEmpty && download.unacknowledged == 0 {
+			downloads[id] = nil
+			connection.send(Did.FinishDataTransfer(id: id))
+		} else {
+			sendNextChunk(id, to: connection)
+		}
+	}
+
+	/// Keeps `downloadWindow` chunks in flight: one chunk per acknowledgement is one chunk per round trip, minutes for a busy 1080p still.
+	private func sendNextChunk(_ id: UInt16, to connection: ConnectionState) {
+		guard let chunk = downloads[id]?.chunks.first else { return }
+		downloads[id]!.chunks.removeFirst()
+		downloads[id]!.unacknowledged += 1
+		connection.send(Do.TransferData(transferID: id, data: chunk))
+	}
+
+	static let downloadWindow = 20
+	static let downloadChunkSize = 1380
+
+	/// A frame in one solid colour, for stills and clips that only exist in the recording.
+	static func placeholder(colour index: Int, pixels: Int) -> Data {
+		let colours: [[UInt8]] = [[200, 60, 60, 255], [60, 160, 80, 255], [60, 90, 200, 255], [200, 160, 40, 255], [140, 70, 180, 255], [40, 160, 170, 255]]
+		let colour = colours[index % colours.count]
+		// Two identical pixel pairs encode without a run, giving one pair's 8-byte YUV value.
+		let pair = Media.encodeRunLength(rgbData: Data(colour + colour + colour + colour)).prefix(8)
+		var data = Data()
+		withUnsafeBytes(of: Media.repeatMarker) { data.append(contentsOf: $0) }
+		withUnsafeBytes(of: UInt64(pixels / 2).bigEndian) { data.append(contentsOf: $0) }
+		data.append(pair)
+		return data
 	}
 
 	private func requestChunks(_ transferID: UInt16, from connection: ConnectionState) {

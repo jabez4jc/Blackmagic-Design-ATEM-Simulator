@@ -120,8 +120,10 @@ public struct Raw<T: Title>: SerializableMessage {
 /// A message title, as a type, so `Raw<T>` gets its own message handler per title.
 public protocol Title { static var title: Message.Title { get } }
 
-/// The multiview message titles.
+/// Message titles Swift-Atem has no type for: multiview, and media pool downloads.
 public enum Titles {
+	public enum FTSU: Title { public static let title = Message.Title(string: "FTSU") }
+	public enum FTUA: Title { public static let title = Message.Title(string: "FTUA") }
 	public enum CMvI: Title { public static let title = Message.Title(string: "CMvI") }
 	public enum MvIn: Title { public static let title = Message.Title(string: "MvIn") }
 	public enum CMvP: Title { public static let title = Message.Title(string: "CMvP") }

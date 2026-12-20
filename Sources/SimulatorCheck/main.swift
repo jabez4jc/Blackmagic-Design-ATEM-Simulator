@@ -1,6 +1,7 @@
 // Drives the simulator over UDP with Swift-Atem's own Controller and checks:
 // - every bundled recording loads,
 // - a still upload (the same lock → FTSD → FTCD/FTDa → FTDC exchange ATEM Software Control uses) is reassembled, decoded and announced,
+// - downloads (FTSU → FTDa/FTUA … → FTDC, which ATEM Software Control uses for thumbnails) return the uploaded still, and a placeholder for recorded clips,
 // - multiview changes are applied to the recorded state and broadcast back.
 // Run with `swift run SimulatorCheck` while the app is NOT running (both use UDP 9910). Exits non-zero on failure.
 import Foundation
@@ -10,8 +11,8 @@ import Simulation
 func check(_ condition: Bool, _ message: String) {
 	if !condition { print("FAIL:", message); exit(1) }
 }
-func wait(_ semaphore: DispatchSemaphore, _ seconds: Double, _ what: String) {
-	check(semaphore.wait(timeout: .now() + seconds) == .success, what)
+func wait(_ semaphore: DispatchSemaphore, _ seconds: Double, _ what: @autoclosure () -> String) {
+	if semaphore.wait(timeout: .now() + seconds) != .success { check(false, what()) }
 }
 
 // MARK: Recordings
@@ -53,7 +54,7 @@ let controller = try Controller(forSwitcherAt: "127.0.0.1") { switcher in
 	}
 	switcher.when { (overlay: Raw<Titles.MvOv>) in
 		guard overlay.data.count >= 4, overlay.data[0] == 0, overlay.data[1] == 5 else { return }
-		if recordedOverlay == nil { recordedOverlay = overlay.data } else { changedOverlay = overlay.data; overlayChanged.signal() }
+		if recordedOverlay == nil { recordedOverlay = overlay.data } else if overlay.data != recordedOverlay { changedOverlay = overlay.data; overlayChanged.signal() }
 	}
 }
 wait(connected, 10, "controller never connected")
@@ -89,6 +90,33 @@ for (x, y) in [(10, 10), (width / 2 + 7, 500), (width - 3, height - 1)] {
 	}
 }
 
+// MARK: Media pool download
+// A second connection: the first one's upload manager owns the FTDC handler.
+let downloaded = DispatchSemaphore(value: 0)
+var download = Data()
+let downloader = try Controller(forSwitcherAt: "127.0.0.1") { switcher in
+	switcher.when { (chunk: Do.TransferData) in
+		download.append(contentsOf: chunk.body)
+		switcher.send(Raw<Titles.FTUA>([UInt8(chunk.transferID >> 8), UInt8(chunk.transferID & 0xff), 0, 0]))
+	}
+	switcher.when { (_: Did.FinishDataTransfer) in downloaded.signal() }
+}
+Thread.sleep(forTimeInterval: 2) // connect and receive the initial state
+func downloadFrame(store: UInt8, slot: UInt8) -> Data {
+	download = Data()
+	downloader.send(message: Raw<Titles.FTSU>([0x12, store, 0, store, 0, 0, 0, slot, 0, 0, 0, 0]))
+	wait(downloaded, 30, "no FTDC for download of store \(store) slot \(slot) after \(download.count) bytes")
+	return download
+}
+let started = Date()
+let uploaded = Media.encodeRunLength(rgbData: rgba)
+let still3 = downloadFrame(store: 0, slot: 3)
+check(still3 == uploaded, "downloaded still is \(still3.count) bytes, uploaded \(uploaded.count)")
+let downloadSeconds = Date().timeIntervalSince(started)
+check(downloadSeconds < 20, "still download took \(Int(downloadSeconds)) s")
+let clipFrame = downloadFrame(store: 1, slot: 0)
+check(Media.decodeRunLength(yuvData: clipFrame).count == rgba.count, "clip placeholder decodes to \(Media.decodeRunLength(yuvData: clipFrame).count) bytes")
+
 // MARK: Multiview
 guard let window = recordedWindow, let layout = recordedLayout, let overlay = recordedOverlay else {
 	print("FAIL: the recording sent no multiview state for multiview 1 window 6"); exit(1)
@@ -112,5 +140,5 @@ controller.send(message: Raw<Titles.CMvO>([0, 5, 0, ~overlay[3] & 0b11, 0, 0b10]
 wait(overlayChanged, 5, "no MvOv for multiview 1 window 6")
 check(changedOverlay![3] == overlay[3] ^ 0b10 && changedOverlay!.count == overlay.count, "MvOv \(changedOverlay!) from \(overlay): only the border bit should flip")
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded and announced; multiview source, layout and overlay changes applied and broadcast")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast")
 exit(0)

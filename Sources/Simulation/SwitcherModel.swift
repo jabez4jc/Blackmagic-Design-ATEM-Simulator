@@ -73,6 +73,19 @@ public struct SwitcherModel: Identifiable, Hashable {
 		return found
 	}
 
+	/// The video resolution, from the recording's `VidM` video mode (atem-connection's `VideoMode` numbering). Defaults to 1080.
+	public var frameSize: (width: Int, height: Int) {
+		guard let vidM = Self.command("VidM", in: initialState) else { return (1920, 1080) }
+		switch initialState[vidM.packet][vidM.data.lowerBound] {
+		case 0, 2: return (640, 480)
+		case 1, 3: return (720, 576)
+		case 4, 5: return (1280, 720)
+		case 14...19: return (3840, 2160)
+		case 20...25: return (7680, 4320)
+		default: return (1920, 1080)
+		}
+	}
+
 	static func command(_ title: String, in packets: [[UInt8]]) -> (packet: Int, data: Range<Int>)? {
 		commands(in: packets).first { $0.title == title }.map { ($0.packet, $0.data) }
 	}
