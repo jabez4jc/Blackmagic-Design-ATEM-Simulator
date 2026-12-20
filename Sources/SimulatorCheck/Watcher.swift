@@ -106,6 +106,7 @@ final class Watcher {
 	enum RXSS: Title { static let title = Message.Title(string: "RXSS") }
 	enum RXCP: Title { static let title = Message.Title(string: "RXCP") }
 	enum CPgI: Title { static let title = Message.Title(string: "CPgI") }
+	enum auSS: Title { static let title = Message.Title(string: "auSS") }
 	enum SCPS: Title { static let title = Message.Title(string: "SCPS") }
 
 	private let lock = NSLock()
@@ -120,7 +121,7 @@ final class Watcher {
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
 			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)
 			record(FMLv.self, switcher); record(FDLv.self, switcher); record(FASP.self, switcher); record(MPfe.self, switcher); record(CCdP.self, switcher); record(MPCS.self, switcher); record(RCPS.self, switcher)
-			record(KBfT.self, switcher); record(KeBP.self, switcher); record(FEna.self, switcher); record(FMAO.self, switcher); record(FIEP.self, switcher); record(auSE.self, switcher)
+			record(KBfT.self, switcher); record(KeBP.self, switcher); record(FEna.self, switcher); record(FMAO.self, switcher); record(FIEP.self, switcher); record(auSE.self, switcher); record(auSS.self, switcher)
 			record(RXSS.self, switcher); record(RXCP.self, switcher)
 			record(LdPr.self, switcher); record(FMMT.self, switcher); record(TlMe.self, switcher)
 		}

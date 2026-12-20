@@ -79,7 +79,8 @@ final class SwitcherState {
 		"MMOP": [0: [Slot(0, 1)]], "ATMP": [0: [Slot(0, 1)]], "TMIP": [0: [Slot(0, 1), Slot(2, 2)]],
 		"LdPr": [0: []], "FMMT": [0: []], "TlMe": [0: [Slot(0, 1)]],
 		"AiVM": [0: []], "ClrM": [0: []], "DTOE": [0: []], "SSCs": [0: []], "SSDC": [0: []], "SLow": [0: []], "SPtM": [0: []],
-		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(0, 1), Slot(2, 2)]],
+		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(2, 2)]], "auSS": [0: [Slot(2, 2)]],
+		"V3sl": [0: []], "SPZS": [0: []], "vsDp": [0: [Slot(2, 4)]],
 		"KBfT": [0: [Slot(0, 1), Slot(1, 1)]], "CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
@@ -269,12 +270,23 @@ extension SettingCommand {
 		// Also sent with their own titles, a setting at 0: auto video mode, colorimetry, DSK tally override, SuperSource
 		// cascade, streaming down-conversion, low latency streaming and the serial port's function. Fade to black enabled
 		// is at 1. RTMP authentication: user name (64), password (64). SRT extensions: -, the extensions (515).
-		// Aux shadow enabled: aux, -, input (UInt16), enabled.
+		// Aux shadow enabled: -, -, aux output's input (UInt16), enabled. The recordings have rubbish in the first two bytes
+		// (the API fills only the first, with its own aux number), so the input tells aux outputs apart.
 	] + ["AiVM", "ClrM", "DTOE", "SSCs", "SSDC", "SLow", "SPtM"].map { echo($0, Slot(0, 1)) }
 	  + [echo("FEna", Slot(1, 1)), echo("SAth", Slot(0, 128)), echo("SRES", Slot(1, 515)),
 	     SettingCommand("auSE", state: "auSE", protocols: 0 ..< 0xffff_ffff, mask: nil,
-	                    index: [Pair(set: 0, state: 0, size: 1), Pair(set: 2, state: 2, size: 2)],
-	                    fields: [Field(bit: nil, set: Slot(4, 1), state: Slot(4, 1))])]
+	                    index: [Pair(set: 2, state: 2, size: 2)], fields: [Field(bit: nil, set: Slot(4, 1), state: Slot(4, 1))]),
+	     // C3sl: 3G-SDI output level → V3sl. CPZS: mask, -, -, -, baud rate (UInt32) → SPZS: baud rate (serial PTZ).
+	     SettingCommand("C3sl", state: "V3sl", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [],
+	                    fields: [Field(bit: nil, set: Slot(0, 1), state: Slot(0, 1))]),
+	     SettingCommand("CPZS", state: "SPZS", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
+	                    fields: [Field(bit: 1, set: Slot(4, 4), state: Slot(0, 4))]),
+	     // vsDP: mask, -, -, -, VISCA device (UInt32), enabled, name (64), URL (64) → vsDp: -, -, then the same, two bytes
+	     // earlier.
+	     SettingCommand("vsDP", state: "vsDp", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 4, state: 2, size: 4)],
+	                    fields: [(8, 1), (9, 64), (73, 64)].enumerated().map {
+	                    	Field(bit: 1 << UInt64($0.offset), set: Slot($0.element.0, $0.element.1), state: Slot($0.element.0 - 2, $0.element.1))
+	                    })]
 
 	/// A keyer setting: mix effect, keyer, then `fields`.
 	private static func keyed(_ title: String, _ state: String, mask: Slot?, _ fields: [Field]) -> SettingCommand {
@@ -310,6 +322,25 @@ func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, 
 			}
 			onChange()
 		}
+	}
+	// auSS: -, -, aux output's input (UInt16), count (UInt16), then that many pairs of source and substitute (UInt16 each).
+	// A controller sends the pairs it changes; each replaces the pair for its source in the stored list.
+	controllers.when(title: "auSS") { data, _ in
+		let data = Array(data)
+		guard data.count >= 6 else { return }
+		let input = data.integer(at: Slot(2, 2)), sent = Int(data.integer(at: Slot(4, 2)))
+		guard let stored = state["auSS", input], stored.count >= 6, data.count >= 6 + sent * 4 else { return }
+		let message = state.update("auSS", index: [input], length: stored.count) { list in
+			let count = Int(list.integer(at: Slot(4, 2)))
+			for pair in 0 ..< sent {
+				let source = data.integer(at: Slot(6 + pair * 4, 2))
+				if let at = (0 ..< count).first(where: { 6 + $0 * 4 + 4 <= list.count && list.integer(at: Slot(6 + $0 * 4, 2)) == source }) {
+					list.write(data.integer(at: Slot(8 + pair * 4, 2)), at: Slot(8 + at * 4, 2))
+				}
+			}
+		}
+		controllers.send(title: "auSS", data: message)
+		onChange()
 	}
 }
 

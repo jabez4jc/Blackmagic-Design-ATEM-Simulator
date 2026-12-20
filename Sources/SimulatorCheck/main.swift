@@ -269,6 +269,12 @@ watcher.wait(5, "analog input \(analogInput)'s mic power never changed") { watch
 let shadow = watcher.messages("auSE").first!
 watcher.send(Watcher.auSE.self, Array(shadow[0 ..< 4]) + [1, 0, 0, 0])
 watcher.wait(5, "aux shadow was never enabled") { watcher.messages("auSE").last { $0[0 ..< 4] == shadow[0 ..< 4] }?[4] == 1 }
+// …and substitute input 2 for its first source (auSS: -, -, input, count, then source and substitute pairs).
+let substitutions = watcher.messages("auSS").first { $0[2 ..< 4] == shadow[2 ..< 4] }!
+watcher.send(Watcher.auSS.self, [0, 0] + Array(shadow[2 ..< 4]) + [0, 1] + Array(substitutions[6 ..< 8]) + [0, 2])
+watcher.wait(5, "aux shadow's first substitution never changed") {
+	watcher.messages("auSS").last { $0[2 ..< 4] == shadow[2 ..< 4] }.map { $0[6 ..< 8] == substitutions[6 ..< 8] && $0[8 ..< 10] == [0, 2] && $0[10...] == substitutions[10...] } ?? false
+}
 
 // Resets: a Fairlight source's equaliser gain (CFSP mask 16) goes back to the recording's with RICE.
 let fairlightSource = watcher.messages("FASP").first!
