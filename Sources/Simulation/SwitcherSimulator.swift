@@ -117,6 +117,15 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 		guard let slot = data.first else { return }
 		uploads.clear(slot: UInt16(slot), broadcastTo: controllers)
 	}
+	// SMPS: still slot, name (64). Renames a still, keeping its hash. Not in atem-connection; read from BMDSwitcherAPI's
+	// CBMDSwitcherStills::SetName.
+	controllers.when(title: "SMPS") { data, _ in
+		let data = Array(data)
+		guard data.count >= 65, let still = state["MPfe", 0, UInt64(data[0])], still.count >= 21, still[4] != 0 else { return }
+		let name = String(decoding: data[1 ..< 65].prefix { $0 != 0 }, as: UTF8.self)
+		let announcement = MediaPoolStill(slot: UInt16(data[0]), name: name, hash: Array(still[5 ..< 21])).dataBytes
+		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(data[0])], length: announcement.count) { $0 = announcement })
+	}
 	// CMPC: clip. MPCS: clip, used, name (64), frame count (UInt16). Its frames are MPfe in bank clip + 1.
 	func clear(clip: UInt8) {
 		guard state["MPCS", UInt64(clip)] != nil else { return }

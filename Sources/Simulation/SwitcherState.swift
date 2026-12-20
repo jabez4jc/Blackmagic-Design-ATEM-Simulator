@@ -73,14 +73,22 @@ final class SwitcherState {
 			}
 	}
 
+	/// Index fields of state messages atem-connection doesn't describe, read from BMDSwitcherAPI: mix-minus outputs,
+	/// talkback (mixer, and an input in it), loudness, the Fairlight talkback microphone gain and an M/E's tally config.
+	static let handWrittenIndex: [String: [UInt32: [Slot]]] = [
+		"MMOP": [0: [Slot(0, 1)]], "ATMP": [0: [Slot(0, 1)]], "TMIP": [0: [Slot(0, 1), Slot(2, 2)]],
+		"LdPr": [0: []], "FMMT": [0: []], "TlMe": [0: [Slot(0, 1)]],
+	]
+	static let index = generatedIndex.merging(handWrittenIndex) { generated, _ in generated }
+
 	/// The index fields of a state message for this protocol version.
 	func indexSlots(_ title: String) -> [Slot] {
-		Self.generatedIndex[title]?.filter { $0.key <= protocolVersion }.max { $0.key < $1.key }?.value ?? []
+		Self.index[title]?.filter { $0.key <= protocolVersion }.max { $0.key < $1.key }?.value ?? []
 	}
 
 	/// Nil for titles atem-connection doesn't describe: without their index fields, repeated messages would collide.
 	func key(_ title: String, _ data: [UInt8]) -> Key? {
-		guard Self.generatedIndex[title] != nil, !ambiguous.contains(title) else { return nil }
+		guard Self.index[title] != nil, !ambiguous.contains(title) else { return nil }
 		let slots = indexSlots(title)
 		guard slots.allSatisfy({ $0.end <= data.count }) else { return nil }
 		return Key(title: title, index: slots.map { data.integer(at: $0) })
@@ -195,6 +203,28 @@ extension SettingCommand {
 		SettingCommand("CFIP", state: "FAIP", protocols: 0x0002_001e ..< 0xffff_ffff, mask: Slot(0, 1),
 		               index: [Pair(set: 2, state: 0, size: 2)],
 		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(10, 1)), Field(bit: 2, set: Slot(5, 1), state: Slot(12, 1))]),
+		// Not in atem-connection; masks and fields from BMDSwitcherAPI's atoms (each Change atom's Coalesce copies the
+		// fields its mask bits select), checked against the recordings.
+		// CMMP: mask, output, audio mode → MMOP: output, audio mode, available modes, …, minus input (UInt16) at 6.
+		SettingCommand("CMMP", state: "MMOP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 1, state: 0, size: 1)],
+		               fields: [Field(bit: 1, set: Slot(2, 1), state: Slot(1, 1))]),
+		// CATM: mask, talkback, mute SDI, microphone muted → ATMP: talkback, mute SDI, microphone muted.
+		SettingCommand("CATM", state: "ATMP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 1, state: 0, size: 1)],
+		               fields: [Field(bit: 1, set: Slot(2, 1), state: Slot(1, 1)), Field(bit: 2, set: Slot(3, 1), state: Slot(2, 1))]),
+		// CTIP: mask, talkback, input (UInt16), mute SDI → TMIP: talkback, -, input (UInt16), can mute, -, mute SDI.
+		SettingCommand("CTIP", state: "TMIP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1),
+		               index: [Pair(set: 1, state: 0, size: 1), Pair(set: 2, state: 2, size: 2)],
+		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(6, 1))]),
+		// CLdP: mask, -, then LdPr's fields two bytes later: a UInt16, two bytes, a UInt16.
+		SettingCommand("CLdP", state: "LdPr", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
+		               fields: [(0, 2), (2, 1), (3, 1), (4, 2)].enumerated().map {
+		               	Field(bit: 1 << UInt64($0.offset), set: Slot($0.element.0 + 2, $0.element.1), state: Slot($0.element.0, $0.element.1))
+		               }),
+		// Sent with their own titles: FMMT, the talkback microphone gain (Int32); TlMe: mix effect, tally flags.
+		SettingCommand("FMMT", state: "FMMT", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [],
+		               fields: [Field(bit: nil, set: Slot(0, 4), state: Slot(0, 4))]),
+		SettingCommand("TlMe", state: "TlMe", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
+		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
 	]
 }
 
