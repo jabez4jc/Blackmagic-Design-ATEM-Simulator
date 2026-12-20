@@ -82,6 +82,8 @@ final class SwitcherState {
 		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(0, 1), Slot(2, 2)]],
 		"KBfT": [0: [Slot(0, 1), Slot(1, 1)]], "CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
+		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
+		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]],
 	]
 	static let index = generatedIndex.merging(handWrittenIndex) { generated, _ in generated }
 
@@ -260,6 +262,10 @@ extension SettingCommand {
 		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
 		SettingCommand("CMVM", state: "MvVM", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
 		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
+		// HyperDeck setup. CXMS: mask, -, deck (UInt16), IP address (UInt32), input (UInt16), auto roll, -, auto roll frame
+		// delay (UInt16) → RXMS: deck, -, then the same fields at the same places.
+		SettingCommand("CXMS", state: "RXMS", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 2, state: 0, size: 2)],
+		               fields: [Slot(4, 4), Slot(8, 2), Slot(10, 1), Slot(12, 2)].enumerated().map { Field(bit: 1 << UInt64($0.offset), set: $0.element, state: $0.element) }),
 		// Also sent with their own titles, a setting at 0: auto video mode, colorimetry, DSK tally override, SuperSource
 		// cascade, streaming down-conversion, low latency streaming and the serial port's function. Fade to black enabled
 		// is at 1. RTMP authentication: user name (64), password (64). SRT extensions: -, the extensions (515).

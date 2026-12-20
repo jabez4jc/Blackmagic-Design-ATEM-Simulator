@@ -40,6 +40,7 @@ public func simulateSwitcher(
 	controllers.when(title: "SRcl") { _, _ in startup.clear() }
 	var mediaPlayers: RepeatedTask?
 	var transitions: Transitions?
+	var hyperDecks: HyperDecks?
 	var changed: () -> Void = {}
 	changed = {
 		// Setup isn't on the event loop, so the media players start with the first change, which is.
@@ -47,6 +48,7 @@ public func simulateSwitcher(
 			mediaPlayers = simulateMediaPlayers(controllers, state: state, frameRate: model.frameRate, on: loop, onChange: changed)
 		}
 		transitions?.settle()
+		hyperDecks?.programChanged()
 		let picture = SwitcherPicture.of(state)
 		updateTally(controllers, state: state, picture: picture)
 		onPicture(picture)
@@ -62,6 +64,7 @@ public func simulateSwitcher(
 	simulateResets(controllers, state: state, onChange: changed)
 	_ = Clocks(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	_ = FlyKeys(controllers, state: state, frameRate: model.frameRate, onChange: changed)
+	hyperDecks = HyperDecks(controllers, state: state, onChange: changed)
 
 	// Media pool upload: lock the store, request chunks until the image is complete, then announce the filled slot.
 	controllers.when { (request: Do.RequestLockPosition, connection) in

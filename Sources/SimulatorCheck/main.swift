@@ -506,5 +506,25 @@ watcher.wait(5, "the media pool was never cleared") {
 	stillSlots().values.allSatisfy { $0[4] == 0 } && watcher.messages("MPCS").last { $0[0] == 0 }.map { $0[1] == 0 } ?? false
 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, and new controllers get the current state")
+// HyperDeck 1 (connected in the recording, on input 8, auto roll on, 30 frames a second): choose clip 10 (26 s 22 f),
+// cue it 12 frames before its end and play it as a single clip, so it stops on its last frame. Then jog back 5 frames.
+let deckTime = { (m: [UInt8], at: Int) in Array(m[at + 1 ..< at + 5]) }
+watcher.send(Watcher.CXSS.self, [2, 0, 0, 0, 0, 0, 0, 9])
+watcher.wait(5, "HyperDeck 1 never chose clip 10") { watcher.messages("RXSS").last { $0[1] == 0 }?[8 ..< 12] == [0, 0, 0, 9] }
+watcher.send(Watcher.CXCP.self, [27, 0, 0, 0, 0, 1, 0, 0, 0, 100, 0, 0, 0, 26, 10, 0, 0, 0, 0, 0])
+watcher.wait(5, "HyperDeck 1 never played to the end of clip 10 and stopped") {
+	watcher.messages("RXCP").last { $0[1] == 0 }.map { $0[2] == 1 && deckTime($0, 8) == [0, 0, 26, 21] } ?? false
+}
+check(watcher.messages("RXCP").contains { $0[1] == 0 && $0[2] == 0 && deckTime($0, 8) == [0, 0, 26, 15] }, "HyperDeck 1 didn't play frame by frame")
+watcher.send(Watcher.CXCP.self, [32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5])
+watcher.wait(5, "HyperDeck 1 never jogged back 5 frames") { watcher.messages("RXCP").last { $0[1] == 0 }.map { deckTime($0, 8) == [0, 0, 26, 16] } ?? false }
+// Auto roll: cutting input 8 to program plays the deck; then stop it.
+watcher.send(Watcher.CPgI.self, [0, 0, 0, 8])
+watcher.wait(5, "HyperDeck 1 never rolled when its input went to program") {
+	watcher.messages("RXCP").last { $0[1] == 0 }.map { $0[2] == 0 && $0[6 ..< 8] == [0, 100] } ?? false
+}
+watcher.send(Watcher.CXCP.self, [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+watcher.wait(5, "HyperDeck 1 never stopped") { watcher.messages("RXCP").last { $0[1] == 0 }?[2] == 1 }
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted, a 3-frame clip uploaded, named, downloaded, played and looped, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
 exit(0)
