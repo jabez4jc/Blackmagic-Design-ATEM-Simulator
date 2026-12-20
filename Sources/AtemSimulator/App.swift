@@ -156,6 +156,8 @@ final class SimulatorModel: ObservableObject {
 	@Published private(set) var isOn = false
 	@Published private(set) var error: String?
 	@Published private(set) var stills = [UInt16: ShownStill]()
+	/// Uploaded clip frames, by clip and frame.
+	@Published private(set) var clips = [Int: [UInt16: NSImage]]()
 	/// Cameras and video files shown on inputs instead of test pictures.
 	let feeds = InputFeeds()
 	/// What the switcher shows now, for the multiview windows.
@@ -177,6 +179,7 @@ final class SimulatorModel: ObservableObject {
 		switcherModel = model
 		UserDefaults.standard.set(model.name, forKey: "model")
 		stills.removeAll()
+		clips.removeAll()
 		picture = SwitcherPicture()
 		if isOn {
 			setPower(false)
@@ -187,7 +190,7 @@ final class SimulatorModel: ObservableObject {
 	/// Program as the multiview window draws it, as RGBA at the model's frame size, for still capture.
 	func renderProgram() -> Data {
 		let (width, height) = switcherModel.frameSize
-		let painter = MultiviewPainter(picture: picture, stills: stills, time: Date().timeIntervalSinceReferenceDate, frames: feeds.frames)
+		let painter = MultiviewPainter(picture: picture, stills: stills, time: Date().timeIntervalSinceReferenceDate, frames: feeds.frames, clips: clips)
 		let renderer = ImageRenderer(content: Canvas { context, size in painter.paintProgram(in: &context, size: size) }
 			.frame(width: CGFloat(width), height: CGFloat(height)))
 		renderer.scale = 1
@@ -209,7 +212,11 @@ final class SimulatorModel: ObservableObject {
 				simulateSwitcher(controllers, model: model, onStill: { still in
 					let image = still.isCleared ? nil : still.nsImage
 					Task { @MainActor in
-						self.stills[still.slot] = image.map { ShownStill(name: still.name, width: still.width, height: still.height, image: $0) }
+						if let clip = still.clip {
+							if let image { self.clips[clip, default: [:]][still.slot] = image } else { self.clips[clip] = nil }
+						} else {
+							self.stills[still.slot] = image.map { ShownStill(name: still.name, width: still.width, height: still.height, image: $0) }
+						}
 					}
 				}, onPicture: { picture in
 					Task { @MainActor in self.picture = picture }

@@ -17,6 +17,8 @@ public struct SwitcherPicture {
 	public var aux = [Int: UInt16]()
 	/// The media pool still each media player plays, by player, when it plays a still.
 	public var mediaPlayerStills = [Int: Int]()
+	/// The clip each media player plays, by player, when it plays a clip: whether it's playing, and its current frame.
+	public var mediaPlayerClips = [Int: (clip: Int, playing: Bool, frame: Int)]()
 	/// Colour generator colours by generator index: hue (degrees), saturation and luma (0 … 1).
 	public var colours = [Int: (hue: Double, saturation: Double, luma: Double)]()
 	/// Multiview window overlays by multiview and window: label on, border on.
@@ -68,7 +70,15 @@ public struct SwitcherPicture {
 		// AuxS: aux, -, source (UInt16).
 		for message in state.all("AuxS") where message.count >= 4 { picture.aux[Int(message[0])] = UInt16(message.integer(at: Slot(2, 2))) }
 		// MPCE: player, type (1 still, 2 clip), still, clip.
-		for message in state.all("MPCE") where message.count >= 3 && message[1] == 1 { picture.mediaPlayerStills[Int(message[0])] = Int(message[2]) }
+		// RCPS: player, playing, loop, at beginning, clip frame (UInt16).
+		for message in state.all("MPCE") where message.count >= 4 {
+			let player = Int(message[0])
+			if message[1] == 1 { picture.mediaPlayerStills[player] = Int(message[2]) }
+			if message[1] == 2 {
+				let status = state["RCPS", UInt64(player)] ?? []
+				picture.mediaPlayerClips[player] = (Int(message[3]), status.count > 1 && status[1] != 0, status.count >= 6 ? Int(status.integer(at: Slot(4, 2))) : 0)
+			}
+		}
 		// ColV: generator, -, hue (0.1°), saturation (0.1 %), luma (0.1 %).
 		for message in state.all("ColV") where message.count >= 8 {
 			picture.colours[Int(message[0])] = (Double(message.integer(at: Slot(2, 2))) / 10,

@@ -231,6 +231,20 @@ public class Controller {
 		send(message: Do.RequestLockPosition(store: 0, index: slot, type: 1))
 	}
 
+	/// Uploads one frame of a clip into the media pool, as ATEM Software Control does: into store `clip + 1`, at `frame`.
+	public func uploadClipFrame(clip: UInt16, frame: UInt16, data: Data, uncompressedSize: UInt32, name: String? = nil) {
+		_ = uploadManager.createTransfer(
+			store: clip + 1,
+			frameNumber: frame,
+			data: data,
+			uncompressedSize: uncompressedSize,
+			mode: .write,
+			name: name,
+			description: ""
+		)
+		send(message: Do.RequestLockPosition(store: clip + 1, index: frame, type: 1))
+	}
+
 	/// Change a ``VideoSource``s names and corresponding label image.
 	///
 	/// Some ATEM devices cannot render label images on their own and thus require the controller to render the label images. If the ATEM supports it, it will use the image provided by `labelImage` as an overlay to construct its multiview.

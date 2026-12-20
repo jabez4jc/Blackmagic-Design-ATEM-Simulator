@@ -14,6 +14,7 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 - **Macros**: record a macro (with timed pauses and user waits), run it, loop it, stop it, continue it after a user wait, rename it and delete it. Running a macro replays the commands sent while it recorded, as if a controller had sent them. Macros that come with a model's recording have names but no steps, so running one only shows it running for a frame.
 - **Recording and streaming**: on models that record or stream, Record and On Air go through the same states as on a switcher (starting, recording or streaming, stopping), the durations count up once a second, the disk's recording time counts down, and the record disk can be switched. Models recorded without a disk get a 10-hour disk named "Simulator". Nothing is actually written or streamed.
 - **Audio level meters**: controllers that open the audio page get level meters ten times a second, on Fairlight and classic audio mixers. Every source carries a simulated signal around -18 dBFS; meters follow gain and faders, and the master sums the sources that are on, or follow video and are on program, and goes silent with fade to black if it follows it.
+- **Clip upload**: clips upload frame by frame as from ATEM Software Control, are announced and named, download again for thumbnails, and play in media player windows of the multiview at 25 frames a second while the player plays. A clip's audio is accepted but not kept.
 - **Still capture and clearing**: Capture Still stores program, as the multiview window draws it, in the first free still slot, named "Capture" and the slot number as a switcher names it. Stills and clips can be cleared, and clips renamed.
 - **Camera control**: setting or adjusting a camera parameter (lens, video, colour correction …) from the Camera page is reported back to every controller with its new value, as a switcher does once the camera confirms it. Values aren't limited to each parameter's range, and the test pictures don't change with them.
 - **State that lasts**: a controller that connects later, or ATEM Software Control after a restart, gets the current state, not the recording.
@@ -87,7 +88,7 @@ Each model starts from the multiview settings in its recording, and replies use 
 - The simulator sends no video over the network; its pictures are only drawn in the multiview window. Keys are approximations (see Multiview), and borders, shadows, masks, crops and DVE rotation aren't drawn.
 - Changes last until the simulator restarts.
 - Macros recorded in the simulator are lost when it quits, and ATEM Software Control can't export or import them, because the macro file transfer isn't simulated.
-- Clip upload isn't simulated yet.
+- Clips play in the multiview window at 25 frames a second whatever the model's frame rate, and the media player's frame position isn't advanced for controllers.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
 - Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and Fairlight audio meters from its Audio page; the classic mixer's meters (Television Studio HD, 1, 2 and 4 M/E 4K) follow LibAtem's layout and haven't been seen in ATEM Software Control yet.
@@ -110,6 +111,7 @@ Drives the simulator over UDP with Swift-Atem's controller and checks:
 - audio meters are sent about ten times a second for every source only after a controller asks, and stop when it asks;
 - multiview windows are placed as the switcher places them, for 10- and 16-window models;
 - a still capture fills the first free slot and can be cleared, and camera control parameters can be set and adjusted;
+- a 3-frame clip uploads frame by frame, is named, and its frames download again;
 - a controller that connects afterwards gets the changed state, including the renamed macro.
 
 Quit the app first, because both use UDP port 9910, and quit ATEM Software Control too: it connects to the check's switcher and locks the media pool, which makes the upload check fail.

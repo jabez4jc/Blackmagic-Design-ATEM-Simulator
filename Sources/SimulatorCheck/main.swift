@@ -301,5 +301,20 @@ watcher.wait(5, "camera 1 parameter 1.13 never became 8") { camera(1, 1, 13)?[16
 watcher.send(Watcher.CCmd.self, [2, 0, 3, 0, 0x80, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x04, 0x00, 0, 0, 0, 0, 0, 0])
 watcher.wait(5, "camera 2's aperture never became 0.5") { camera(2, 0, 3).map { $0[3] == 0x80 && $0[7] == 1 && $0[16] == 4 && $0[17] == 0 } ?? false }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, and new controllers get the current state")
+// Clip upload, as ATEM Software Control does it: each frame into store clip + 1, then the clip's name and frame count.
+var clipFrames = [Data]()
+for (frame, colour) in [[200, 40, 40, 255], [40, 200, 40, 255], [40, 40, 200, 255]].enumerated() {
+	let pixels = Data(Array([[UInt8]](repeating: colour.map(UInt8.init), count: 1920 * 1080).joined()))
+	clipFrames.append(Media.encodeRunLength(rgbData: pixels))
+	controller.uploadClipFrame(clip: 0, frame: UInt16(frame), data: clipFrames[frame], uncompressedSize: UInt32(pixels.count), name: "Check clip \(frame)")
+	watcher.wait(30, "clip 1 frame \(frame + 1) was never announced") { watcher.messages("MPfe").contains { $0[0] == 1 && $0[3] == UInt8(frame) && $0[4] == 1 } }
+}
+let clipName = Array("Check clip".utf8)
+watcher.send(Watcher.SMPC.self, [3, 0] + clipName + [UInt8](repeating: 0, count: 64 - clipName.count) + [0, 3])
+watcher.wait(5, "clip 1 was never named") {
+	watcher.messages("MPCS").last.map { $0[0] == 0 && $0[1] == 1 && Array($0[2 ..< 12]) == clipName && $0[66] == 0 && $0[67] == 3 } ?? false
+}
+check(downloadFrame(store: 1, slot: 1) == clipFrames[1], "downloaded clip frame 2 isn't the uploaded one")
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, camera control set and adjusted, a 3-frame clip uploaded, named and downloaded, and new controllers get the current state")
 exit(0)

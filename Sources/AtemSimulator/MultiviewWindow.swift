@@ -13,7 +13,7 @@ struct MultiviewWindow: View {
 			if let multiview = model.picture.multiviews.first(where: { $0.id == index }) {
 				TimelineView(.animation(minimumInterval: 1 / 25)) { timeline in
 					Canvas { context, size in
-						MultiviewPainter(picture: model.picture, stills: model.stills, time: timeline.date.timeIntervalSinceReferenceDate, frames: model.feeds.frames)
+						MultiviewPainter(picture: model.picture, stills: model.stills, time: timeline.date.timeIntervalSinceReferenceDate, frames: model.feeds.frames, clips: model.clips)
 							.paint(multiview, in: &context, size: size)
 					}
 				}
@@ -34,6 +34,8 @@ struct MultiviewPainter {
 	let time: Double
 	/// The latest camera or video file frame of inputs that have one, in place of their test pictures.
 	var frames = [UInt16: CGImage]()
+	/// Uploaded clip frames, by clip and frame.
+	var clips = [Int: [UInt16: NSImage]]()
 
 	func paint(_ multiview: Multiview, in context: inout GraphicsContext, size: CGSize) {
 		context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
@@ -232,10 +234,19 @@ struct MultiviewPainter {
 
 	/// A media player shows the still it's set to when it was uploaded here; otherwise a panel naming it.
 	private func mediaPlayer(_ player: Int, key: Bool, in rect: CGRect, context: inout GraphicsContext) {
-		if !key, let slot = picture.mediaPlayerStills[player], stills[UInt16(slot)] != nil {
+		if !key, let playing = picture.mediaPlayerClips[player], let frames = clips[playing.clip], !frames.isEmpty {
+			// Plays at 25 frames a second while playing; otherwise holds the current frame.
+			let order = frames.keys.sorted()
+			let frame = playing.playing ? order[Int(time * 25) % order.count] : order[min(playing.frame, order.count - 1)]
+			let image = frames[frame]!
+			context.fill(Path(rect), with: .color(.black))
+			let scale = min(rect.width / image.size.width, rect.height / image.size.height)
+			let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+			context.draw(Image(nsImage: image).resizable(), in: CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+		} else if !key, let slot = picture.mediaPlayerStills[player], stills[UInt16(slot)] != nil {
 			drawStill(UInt16(slot), in: rect, context: &context, background: true)
 		} else {
-			let still = picture.mediaPlayerStills[player].map { " · still \($0 + 1)" } ?? ""
+			let still = picture.mediaPlayerClips[player].map { " · clip \($0.clip + 1)" } ?? picture.mediaPlayerStills[player].map { " · still \($0 + 1)" } ?? ""
 			panel("MP\(player + 1)\(key ? " key" : "")\(still)", in: rect, context: &context)
 		}
 	}

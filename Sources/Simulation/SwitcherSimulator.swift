@@ -2,14 +2,18 @@ import Atem
 import Foundation
 import NIOPosix
 
-/// A still that a controller uploaded into the media pool, decoded to 8-bit RGBA (R, G, B, A byte order).
+/// A still, or a frame of a clip, that a controller uploaded into the media pool (or the switcher captured), decoded to
+/// 8-bit RGBA (R, G, B, A byte order).
 public struct Still {
+	/// The still slot, or for a clip frame the frame number.
 	public let slot: UInt16
 	public let name: String
 	public let width: Int
 	public let height: Int
 	public let rgba: Data
-	/// The slot was cleared: the still is gone.
+	/// The clip (0 …) this is a frame of, or nil for a still.
+	public var clip: Int? = nil
+	/// The slot was cleared: the still is gone, or for a clip frame the whole clip is.
 	public var isCleared: Bool { width == 0 }
 }
 
@@ -93,6 +97,7 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 	// CMPC: clip. MPCS: clip, used, name (64), frame count (UInt16). Its frames are MPfe in bank clip + 1.
 	controllers.when(title: "CMPC") { data, _ in
 		guard let clip = data.first, state["MPCS", UInt64(clip)] != nil else { return }
+		uploads.clear(clip: Int(clip))
 		controllers.send(title: "MPCS", data: state.update("MPCS", index: [UInt64(clip)], length: 68) {
 			$0.replaceSubrange(1 ..< min($0.count, 68), with: [UInt8](repeating: 0, count: min($0.count, 68) - 1))
 		})
@@ -130,9 +135,12 @@ final class StillUploads {
 		var decodedSize = 0
 		var scannedBytes = 0
 		var chunksPending = StillUploads.chunksPerRequest
+		/// A clip's audio: raw, not run-length encoded.
+		var isAudio: Bool { start.store != 0 && start.mode == .write2 }
 
 		mutating func append(_ body: [UInt8]) {
 			data.append(contentsOf: body)
+			if isAudio { return decodedSize = data.count }
 			var offset = scannedBytes, size = decodedSize
 			data.withUnsafeBytes { buffer in
 				while offset + 8 <= buffer.count {
@@ -151,8 +159,10 @@ final class StillUploads {
 	}
 
 	private var uploads = [UInt16: Upload]()
-	/// Run-length encoded data of uploaded stills, by slot, to send back when a controller downloads them.
-	private var stored = [UInt16: Data]()
+	/// Run-length encoded data of uploaded stills and clip frames, by store and slot, to send back when a controller
+	/// downloads them.
+	private var stored = [Key: Data]()
+	struct Key: Hashable { let store: UInt16, slot: UInt16 }
 	/// Downloads in flight, by transfer ID: the chunks still to send, and how many sent chunks await an acknowledgement.
 	private var downloads = [UInt16: (chunks: ArraySlice<[UInt8]>, unacknowledged: Int)]()
 	private let onStill: (Still) -> Void
@@ -165,8 +175,8 @@ final class StillUploads {
 	}
 
 	func start(_ start: Do.StartDataTransfer, from connection: ConnectionState) {
-		// ponytail: stills only (store 0); clip stores and clear/download modes are ignored.
-		guard start.store == 0, start.mode == .write || start.mode == .write2 else { return }
+		// Store 0 is stills; store n is clip n - 1, with frames written in mode 1 and its audio in mode 256.
+		guard start.mode == .write || start.mode == .write2, start.store == 0 || state["MPCS", UInt64(start.store - 1)] != nil else { return }
 		uploads[start.transferID] = Upload(start: start)
 		requestChunks(start.transferID, from: connection)
 	}
@@ -191,8 +201,10 @@ final class StillUploads {
 		}
 
 		uploads[chunk.transferID] = nil
-		stored[upload.start.frameNumber] = upload.data
 		connection.send(Did.FinishDataTransfer(id: chunk.transferID))
+		guard !upload.isAudio else { return } // ponytail: clip audio is accepted and dropped; nothing plays sound
+		stored[Key(store: upload.start.store, slot: upload.start.frameNumber)] = upload.data
+		guard upload.start.store == 0 else { return receivedClipFrame(upload, broadcastTo: controllers) }
 		// Kept in the state too, so controllers that connect later see the still.
 		let announcement = MediaPoolStill(slot: upload.start.frameNumber, name: upload.name, hash: upload.hash).dataBytes
 		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(upload.start.frameNumber)], length: announcement.count) { $0 = announcement })
@@ -208,6 +220,24 @@ final class StillUploads {
 		))
 	}
 
+	/// A clip frame is announced like a still, in its clip's bank, and kept for the app to play.
+	private func receivedClipFrame(_ upload: Upload, broadcastTo controllers: SwitcherConnections) {
+		let (bank, frame) = (UInt8(upload.start.store), upload.start.frameNumber)
+		var announcement = MediaPoolStill(slot: frame, name: upload.name, hash: upload.hash).dataBytes
+		announcement[0] = bank
+		controllers.send(title: "MPfe", data: state.update("MPfe", index: [UInt64(bank), UInt64(frame)], length: announcement.count) { $0 = announcement })
+		let pixels = Int(upload.start.size) / 4
+		let width = Self.width(forPixelCount: pixels)
+		onStill(Still(slot: frame, name: upload.name, width: width, height: pixels / width,
+		              rgba: Media.decodeRunLength(yuvData: upload.data, uncompressedByteCount: Int(upload.start.size)), clip: Int(bank) - 1))
+	}
+
+	/// Drops a clip's frames.
+	func clear(clip: Int) {
+		stored = stored.filter { $0.key.store != clip + 1 }
+		onStill(Still(slot: 0, name: "", width: 0, height: 0, rgba: Data(), clip: clip))
+	}
+
 	/// The first still slot nothing is in.
 	var freeSlot: UInt16? {
 		state.all("MPfe").first { $0.count >= 5 && $0[0] == 0 && $0[4] == 0 }.map { UInt16($0.integer(at: Slot(2, 2))) }
@@ -216,7 +246,7 @@ final class StillUploads {
 	/// Stores a still made on the switcher (a capture) as if it had been uploaded, and announces it. A fresh hash, so
 	/// controllers don't show a cached thumbnail.
 	func store(slot: UInt16, name: String, rgba: Data, broadcastTo controllers: SwitcherConnections) {
-		stored[slot] = Media.encodeRunLength(rgbData: rgba)
+		stored[Key(store: 0, slot: slot)] = Media.encodeRunLength(rgbData: rgba)
 		let announcement = MediaPoolStill(slot: slot, name: name, hash: (0 ..< 16).map { _ in .random(in: 0 ... 255) }).dataBytes
 		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(slot)], length: announcement.count) { $0 = announcement })
 		onStill(Still(slot: slot, name: name, width: frameSize.width, height: frameSize.height, rgba: rgba))
@@ -225,7 +255,7 @@ final class StillUploads {
 	/// Empties a still slot: bank, -, slot (UInt16), unused, no hash or name.
 	func clear(slot: UInt16, broadcastTo controllers: SwitcherConnections) {
 		guard state["MPfe", 0, UInt64(slot)] != nil else { return }
-		stored[slot] = nil
+		stored[Key(store: 0, slot: slot)] = nil
 		let empty = [0, 0, UInt8(slot >> 8), UInt8(slot & 0xff)] + [UInt8](repeating: 0, count: 20)
 		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(slot)], length: empty.count) { $0 = empty })
 		onStill(Still(slot: slot, name: "", width: 0, height: 0, rgba: Data()))
@@ -240,7 +270,7 @@ final class StillUploads {
 		let slot = UInt16(request[6]) << 8 | UInt16(request[7])
 		// Store 0 is the stills; store n is clip n's frames, which are never uploaded here, so they always get a placeholder.
 		// (Answering "not found" instead makes ATEM Software Control retry without end.)
-		let uploaded = store == 0 ? stored[slot] : nil
+		let uploaded = stored[Key(store: store, slot: slot)]
 		let data = [UInt8](uploaded ?? Self.placeholder(colour: Int(store) + Int(slot), pixels: frameSize.width * frameSize.height))
 		downloads[id] = (stride(from: 0, to: data.count, by: Self.downloadChunkSize)
 			.map { Array(data[$0 ..< min($0 + Self.downloadChunkSize, data.count)]) }[...], 0)
