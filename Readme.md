@@ -8,11 +8,12 @@ A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can us
 
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
-- **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and shows each multiview's layout and window sources in the simulator window.
+- **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and draws each multiview in a window of its own (see below).
 - **Switching**: Cut and Auto swap program and preview and take or drop the keyers selected for the next transition. Auto and the T-bar run frame by frame at the model's frame rate, for the rate of the chosen style (mix, dip, wipe, DVE, or a stinger's clip length). Preview transitions, fade to black, and downstream keyer Auto and Tie work too.
 - **Settings**: every settings command with a matching state message in Sofie atem-connection (57 of them: transitions, keyers, downstream keys, SuperSource, audio and Fairlight mixers, input names, aux outputs, media players and more) changes the switcher's state and is sent back to every controller, as on a real switcher.
 - **Macros**: record a macro (with timed pauses and user waits), run it, loop it, stop it, continue it after a user wait, rename it and delete it. Running a macro replays the commands sent while it recorded, as if a controller had sent them. Macros that come with a model's recording have names but no steps, so running one only shows it running for a frame.
 - **Recording and streaming**: on models that record or stream, Record and On Air go through the same states as on a switcher (starting, recording or streaming, stopping), the durations count up once a second, the disk's recording time counts down, and the record disk can be switched. Models recorded without a disk get a 10-hour disk named "Simulator". Nothing is actually written or streamed.
+- **Audio level meters**: controllers that open the audio page get level meters ten times a second, on Fairlight and classic audio mixers. Every source carries a simulated signal around -18 dBFS; meters follow gain and faders, and the master sums the sources that are on, or follow video and are on program, and goes silent with fade to black if it follows it.
 - **State that lasts**: a controller that connects later, or ATEM Software Control after a restart, gets the current state, not the recording.
 - **Network discovery**: advertises itself over Bonjour like a real switcher, so it appears in ATEM Software Control's list of switchers on the network.
 - **No Xcode needed**: builds with the Command Line Tools and runs natively on Apple Silicon and Intel Macs.
@@ -73,17 +74,19 @@ Uploading clips and clearing slots aren't supported.
 
 Change multiview settings in ATEM Software Control. The simulator applies each change and sends the new state to every connected controller, as a real switcher does. The **Multiview** section of the simulator window shows each multiview's layout, whether program and preview are swapped, and the source in each window.
 
+Click **Open Multiview** to see a multiview as the switcher's multiview output would show it, in a window of its own: the configured layout, each window's label, and red and green tally borders, all following ATEM Software Control's settings. Inputs show moving test pictures named after the input; program and preview follow cuts, transitions (a wipe sweeps, other styles mix) and fade to black; aux and clean feed windows show what's routed to them; media players show the still they're set to if it was uploaded to the simulator; colour generators, colour bars and black look as they should. Other sources (SuperSource, recording status …) show a panel with their name.
+
 Each model starts from the multiview settings in its recording, and replies use that model's message layout. ATEM Mini has no multiview.
 
 ## Limitations
 
-- The simulator sends no video, so it can't show program output or render the multiview picture.
+- The simulator sends no video over the network; its pictures are only drawn in the multiview window. Keyers, downstream keyers and SuperSource boxes aren't drawn yet, and inputs can't yet show a Mac camera or video file.
 - Changes last until the simulator restarts.
 - Macros recorded in the simulator are lost when it quits, and ATEM Software Control can't export or import them, because the macro file transfer isn't simulated.
-- Audio level meters, camera control, still capture, and clip upload aren't simulated yet. Their settings commands still change the state, but nothing runs.
+- Camera control, still capture, and clip upload aren't simulated yet. Their settings commands still change the state, but nothing runs.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
-- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page.
+- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and Fairlight audio meters from its Audio page; the classic mixer's meters (Television Studio HD, 1, 2 and 4 M/E 4K) follow LibAtem's layout and haven't been seen in ATEM Software Control yet.
 
 ## Checking the simulator
 
@@ -100,6 +103,8 @@ Drives the simulator over UDP with Swift-Atem's controller and checks:
 - settings commands, Cut, a 10-frame Auto, fade to black, downstream key Auto and an input rename behave as on a switcher;
 - a macro records a preview change, a 5-frame pause and a cut, replays them when run, and can be renamed;
 - recording and streaming start, count up and stop, and the audio bitrates can be set;
+- audio meters are sent about ten times a second for every source only after a controller asks, and stop when it asks;
+- multiview windows are placed as the switcher places them, for 10- and 16-window models;
 - a controller that connects afterwards gets the changed state, including the renamed macro.
 
 Quit the app first, because both use UDP port 9910, and quit ATEM Software Control too: it connects to the check's switcher and locks the media pool, which makes the upload check fail.

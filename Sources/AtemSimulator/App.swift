@@ -47,10 +47,10 @@ struct AtemSimulatorApp: App {
 						}
 						Divider()
 						Text("Multiview").font(.headline)
-						if model.multiviews.isEmpty {
+						if model.picture.multiviews.isEmpty {
 							Text("This model has no multiview.").font(.caption).foregroundStyle(.secondary)
 						}
-						ForEach(model.multiviews) { multiview in
+						ForEach(model.picture.multiviews) { multiview in
 							MultiviewView(multiview: multiview, sourceNames: model.switcherModel.sourceNames)
 						}
 					}
@@ -62,6 +62,11 @@ struct AtemSimulatorApp: App {
 			.onAppear { model.setPower(true) }
 		}
 		.windowResizability(.contentMinSize)
+
+		WindowGroup("Multiview", id: "multiview", for: Int.self) { $index in
+			MultiviewWindow(model: model, index: index ?? 0)
+		}
+		.defaultSize(width: 960, height: 540)
 	}
 }
 
@@ -69,11 +74,16 @@ struct AtemSimulatorApp: App {
 struct MultiviewView: View {
 	let multiview: Multiview
 	let sourceNames: [UInt16: String]
+	@Environment(\.openWindow) private var openWindow
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
-			Text("Multiview \(multiview.id + 1) · \(multiview.layoutName)\(multiview.programPreviewSwapped ? " · program/preview swapped" : "")")
-				.font(.subheadline.weight(.medium))
+			HStack {
+				Text("Multiview \(multiview.id + 1) · \(multiview.layoutName)\(multiview.programPreviewSwapped ? " · program/preview swapped" : "")")
+					.font(.subheadline.weight(.medium))
+				Spacer()
+				Button("Open Multiview \(multiview.id + 1)") { openWindow(id: "multiview", value: multiview.id) }
+			}
 			LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
 				ForEach(Array(multiview.windows.enumerated()), id: \.offset) { window, source in
 					VStack(alignment: .leading, spacing: 2) {
@@ -110,7 +120,8 @@ final class SimulatorModel: ObservableObject {
 	@Published private(set) var isOn = false
 	@Published private(set) var error: String?
 	@Published private(set) var stills = [UInt16: ShownStill]()
-	@Published private(set) var multiviews = [Multiview]()
+	/// What the switcher shows now, for the multiview windows.
+	@Published private(set) var picture = SwitcherPicture()
 	@Published private(set) var switcherModel = SwitcherModel.all.first { $0.name == UserDefaults.standard.string(forKey: "model") }
 		?? SwitcherModel.all.first { $0.name == SwitcherModel.defaultName }!
 	private var switcher: Switcher?
@@ -128,7 +139,7 @@ final class SimulatorModel: ObservableObject {
 		switcherModel = model
 		UserDefaults.standard.set(model.name, forKey: "model")
 		stills.removeAll()
-		multiviews.removeAll()
+		picture = SwitcherPicture()
 		if isOn {
 			setPower(false)
 			setPower(true)
@@ -145,8 +156,8 @@ final class SimulatorModel: ObservableObject {
 					Task { @MainActor in
 						self.stills[still.slot] = ShownStill(name: still.name, width: still.width, height: still.height, image: image)
 					}
-				}, onMultiview: { multiviews in
-					Task { @MainActor in self.multiviews = multiviews }
+				}, onPicture: { picture in
+					Task { @MainActor in self.picture = picture }
 				})
 			}
 			self.switcher = switcher

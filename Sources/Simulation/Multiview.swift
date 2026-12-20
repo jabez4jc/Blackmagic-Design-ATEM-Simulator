@@ -58,6 +58,10 @@ public struct Multiview: Identifiable {
 	/// Source ID shown in each window, by window index.
 	public let windows: [UInt16]
 
+	public init(id: Int, layout: UInt8, programPreviewSwapped: Bool, windows: [UInt16]) {
+		(self.id, self.layout, self.programPreviewSwapped, self.windows) = (id, layout, programPreviewSwapped, windows)
+	}
+
 	public var layoutName: String {
 		[0: "Default", 3: "Program bottom", 5: "Program right", 10: "Program left", 12: "Program top", 15: "All small windows"][layout] ?? "Layout \(layout)"
 	}

@@ -143,6 +143,22 @@ controller.send(message: Raw<Titles.CMvO>([0, 5, 0, ~overlay[3] & 0b11, 0, 0b10]
 wait(overlayChanged, 5, "no MvOv for multiview 1 window 6")
 check(changedOverlay![3] == overlay[3] ^ 0b10 && changedOverlay!.count == overlay.count, "MvOv \(changedOverlay!) from \(overlay): only the border bit should flip")
 
+// MARK: Multiview window layout
+// 10 windows (Television Studio HD): the two large ones first, then the small ones in reading order; swap trades the large ones.
+func rects(_ layout: UInt8, windows: Int, swapped: Bool = false) -> [Int: CGRect] {
+	Dictionary(uniqueKeysWithValues: Multiview(id: 0, layout: layout, programPreviewSwapped: swapped, windows: Array(repeating: 1, count: windows))
+		.windowRects(in: CGSize(width: 1920, height: 1080)).map { ($0.window, $0.rect) })
+}
+check(rects(0x0c, windows: 10) == [0: CGRect(x: 0, y: 0, width: 960, height: 540), 1: CGRect(x: 960, y: 0, width: 960, height: 540),
+	2: CGRect(x: 0, y: 540, width: 480, height: 270), 3: CGRect(x: 480, y: 540, width: 480, height: 270), 4: CGRect(x: 960, y: 540, width: 480, height: 270),
+	5: CGRect(x: 1440, y: 540, width: 480, height: 270), 6: CGRect(x: 0, y: 810, width: 480, height: 270), 7: CGRect(x: 480, y: 810, width: 480, height: 270),
+	8: CGRect(x: 960, y: 810, width: 480, height: 270), 9: CGRect(x: 1440, y: 810, width: 480, height: 270)], "10-window default layout")
+check(rects(0x0c, windows: 10, swapped: true)[0]?.minX == 960, "swapped program and preview")
+// 16 windows: a 4×4 grid in reading order, a large window showing its quadrant's top-left cell.
+let grid = rects(0x0c, windows: 16)
+check(grid.count == 10 && grid[2] == CGRect(x: 960, y: 0, width: 960, height: 540) && grid[1] == nil && grid[13] == CGRect(x: 480, y: 810, width: 480, height: 270), "16-window layout: \(grid)")
+check(rects(0x0f, windows: 16)[5] == CGRect(x: 480, y: 270, width: 480, height: 270), "16-window all-small layout")
+
 // MARK: Switcher behaviour
 // A fresh connection, so its records start with the current state.
 let watcher = try Watcher()
@@ -245,5 +261,22 @@ watcher.wait(5, "streaming never stopped: StRS \(status("StRS"))") { status("StR
 watcher.send(Watcher.STAB.self, [0, 1, 0xf4, 0, 0, 2, 0xee, 0])
 watcher.wait(5, "audio bitrates never changed") { watcher.messages("STAB").last == [0, 1, 0xf4, 0, 0, 2, 0xee, 0] }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, and new controllers get the current state")
+// Audio meters (Fairlight on this model): only after asking, about ten a second, for every source, until told to stop.
+Thread.sleep(forTimeInterval: 0.3)
+check(watcher.messages("FMLv").isEmpty, "levels were sent before they were asked for")
+watcher.send(Watcher.SFLN.self, [1, 0, 0, 0])
+Thread.sleep(forTimeInterval: 1.05)
+watcher.send(Watcher.SFLN.self, [0, 0, 0, 0])
+Thread.sleep(forTimeInterval: 0.3)
+let meterTicks = watcher.messages("FDLv").count, sourceLevels = watcher.messages("FMLv")
+let fairlightSources = Set(watcher.messages("FASP").map { Array($0[0 ..< 2] + $0[8 ..< 16]) })
+check(meterTicks >= 8 && meterTicks <= 13, "\(meterTicks) master levels in a second, wanted about 10")
+check(sourceLevels.count == meterTicks * fairlightSources.count, "\(sourceLevels.count) source levels for \(fairlightSources.count) sources over \(meterTicks) ticks")
+check(Set(sourceLevels.map { Array($0[8 ..< 10] + $0[0 ..< 8]) }) == fairlightSources, "the source levels don't cover the sources")
+let leftLevel = Int16(bitPattern: UInt16(sourceLevels.last![32]) << 8 | UInt16(sourceLevels.last![33]))
+check(leftLevel > -4000 && leftLevel < 0, "a source's level is \(leftLevel) cB, wanted around -1800")
+Thread.sleep(forTimeInterval: 0.3)
+check(watcher.messages("FDLv").count == meterTicks, "levels kept coming after they were stopped")
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings, cut, \(String(format: "%.2f", autoSeconds)) s auto, fade to black, downstream key auto, input rename and macro record, run (\(String(format: "%.2f", macroSeconds)) s) and rename work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, and new controllers get the current state")
 exit(0)

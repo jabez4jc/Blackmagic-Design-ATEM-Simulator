@@ -9,8 +9,8 @@ import NIOPosix
 final class Macros {
 	enum Step { case command(String, [UInt8]), pause(frames: Int), userWait }
 
-	/// Macro commands themselves are never recorded into a macro.
-	static let control: Set<String> = ["MAct", "MSRc", "MSlp", "MRCP", "CMPr"]
+	/// Macro commands themselves, and meter requests, are never recorded into a macro.
+	static let control: Set<String> = ["MAct", "MSRc", "MSlp", "MRCP", "CMPr", "SFLN", "SALN", "RFLP", "RAMP"]
 
 	private let controllers: SwitcherConnections
 	private let state: SwitcherState
