@@ -1,0 +1,88 @@
+import Foundation
+
+/// A switcher the simulator can pretend to be: the initial state a real switcher sent when ATEM Software Control connected,
+/// replayed to every controller that connects.
+///
+/// Recordings come from Sofie atem-connection's test fixtures (MIT, see Recordings/LICENSE-atem-connection.txt):
+/// one hex-encoded packet payload per line, ending with the init-complete (`InCm`) message.
+public struct SwitcherModel: Identifiable, Hashable {
+	/// Product name the switcher reports (`_pin`), e.g. "ATEM Mini Pro".
+	public let name: String
+	/// Firmware the recording was made with, from the file name (e.g. "8.2").
+	public let firmware: String
+	/// Protocol version the simulator reports (`_ver`), e.g. "2.30".
+	public let protocolVersion: String
+	public let initialState: [[UInt8]]
+	/// Long names of the video sources (`InPr`), by source ID.
+	public let sourceNames: [UInt16: String]
+
+	public var id: String { name }
+	public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+	public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+	public static let all: [SwitcherModel] = {
+		let urls = Bundle.module.urls(forResourcesWithExtension: "data", subdirectory: "Recordings") ?? []
+		return urls.compactMap { try? SwitcherModel(recording: $0) }.sorted { $0.name < $1.name }
+	}()
+
+	public static let defaultName = "ATEM Television Studio HD"
+
+	/// ATEM Software Control 11 rejects some recordings with "Your switcher requires a software update" unless the
+	/// switcher reports a newer protocol. Found by trying versions against ATEM Software Control 11.0.2.
+	static let protocolMinorOverrides = ["constellation-v8.2.3": 32]
+
+	init(recording url: URL) throws {
+		var packets = try String(contentsOf: url, encoding: .utf8)
+			.split(whereSeparator: \.isNewline)
+			.map { line in try Self.bytes(hex: line) }
+		guard let product = Self.command("_pin", in: packets), let version = Self.command("_ver", in: packets), version.data.count >= 4 else {
+			throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url])
+		}
+		let file = url.deletingPathExtension().lastPathComponent
+		let v = version.data.lowerBound
+		if let minor = Self.protocolMinorOverrides[file] {
+			packets[version.packet][v + 2] = UInt8(minor >> 8)
+			packets[version.packet][v + 3] = UInt8(minor & 0xff)
+		}
+		let reported = packets[version.packet][v ..< v + 4].map(UInt16.init)
+		name = String(decoding: packets[product.packet][product.data].prefix(44).prefix { $0 != 0 }, as: UTF8.self)
+		protocolVersion = "\(reported[0] << 8 | reported[1]).\(reported[2] << 8 | reported[3])"
+		firmware = file.components(separatedBy: "-v").last ?? "?"
+		initialState = packets
+		var names = [UInt16: String]()
+		for command in Self.commands(in: packets) where command.title == "InPr" && command.data.count >= 22 {
+			let data = packets[command.packet][command.data]
+			let start = data.startIndex
+			names[UInt16(data[start]) << 8 | UInt16(data[start + 1])] = String(decoding: data[start + 2 ..< start + 22].prefix { $0 != 0 }, as: UTF8.self)
+		}
+		sourceNames = names
+	}
+
+	/// Every command in the packets, in order. A command is: length (UInt16, includes this 8-byte header), 2 unused bytes, title (4 ASCII), data.
+	static func commands(in packets: [[UInt8]]) -> [(title: String, packet: Int, data: Range<Int>)] {
+		var found = [(title: String, packet: Int, data: Range<Int>)]()
+		for (index, packet) in packets.enumerated() {
+			var offset = 0
+			while offset + 8 <= packet.count {
+				let length = Int(packet[offset]) << 8 | Int(packet[offset + 1])
+				guard length >= 8, offset + length <= packet.count else { break }
+				found.append((String(decoding: packet[offset + 4 ..< offset + 8], as: UTF8.self), index, offset + 8 ..< offset + length))
+				offset += length
+			}
+		}
+		return found
+	}
+
+	static func command(_ title: String, in packets: [[UInt8]]) -> (packet: Int, data: Range<Int>)? {
+		commands(in: packets).first { $0.title == title }.map { ($0.packet, $0.data) }
+	}
+
+	static func bytes<S: StringProtocol>(hex: S) throws -> [UInt8] {
+		let digits = Array(hex.utf8)
+		guard digits.count.isMultiple(of: 2) else { throw CocoaError(.fileReadCorruptFile) }
+		return try stride(from: 0, to: digits.count, by: 2).map { i in
+			guard let byte = UInt8(String(decoding: digits[i ..< i + 2], as: UTF8.self), radix: 16) else { throw CocoaError(.fileReadCorruptFile) }
+			return byte
+		}
+	}
+}

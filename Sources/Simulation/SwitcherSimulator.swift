@@ -1,0 +1,186 @@
+import Atem
+import Foundation
+
+/// A still that a controller uploaded into the media pool, decoded to 8-bit RGBA (R, G, B, A byte order).
+public struct Still {
+	public let slot: UInt16
+	public let name: String
+	public let width: Int
+	public let height: Int
+	public let rgba: Data
+}
+
+/// Echoes control commands back as state changes so ATEM Software Control thinks a real switcher is answering,
+/// accepts still uploads into the media pool, and follows multiview settings.
+/// `model` supplies the switcher state that multiview changes start from.
+public func simulateSwitcher(
+	_ controllers: SwitcherConnections,
+	model: SwitcherModel,
+	onStill: @escaping (Still) -> Void,
+	onMultiview: @escaping ([Multiview]) -> Void = { _ in }
+) {
+	simulateMultiview(controllers, recording: model.initialState, onChange: onMultiview)
+
+	controllers.when { (change: Do.ChangePreviewBus, _) in
+		controllers.send(Did.ChangePreviewBus(to: change.previewBus, mixEffect: change.mixEffect))
+	}
+	controllers.when { (change: Do.ChangeProgramBus, _) in
+		controllers.send(Did.ChangeProgramBus(to: change.programBus, mixEffect: change.mixEffect))
+	}
+	controllers.when { (change: Do.ChangeTransitionPosition, _) in
+		controllers.send(Did.ChangeTransitionPosition(
+			to: change.position,
+			remainingFrames: 250 - UInt8(change.position / 40),
+			mixEffect: change.mixEffect
+		))
+	}
+	controllers.when { (change: Do.ChangeAuxiliaryOutput, _) in
+		controllers.send(Did.ChangeAuxiliaryOutput(source: change.source, output: change.output))
+	}
+
+	// Media pool upload: lock the store, request chunks until the image is complete, then announce the filled slot.
+	controllers.when { (request: Do.RequestLockPosition, connection) in
+		connection.send(Did.ObtainLock(store: request.store))
+		controllers.send(Did.ChangeLock(store: request.store, isLocked: true))
+	}
+	controllers.when { (request: Do.RequestLock, connection) in
+		let locking = request.state != 0
+		if locking { connection.send(Did.ObtainLock(store: request.store)) }
+		controllers.send(Did.ChangeLock(store: request.store, isLocked: locking))
+	}
+	let uploads = StillUploads(onStill: onStill)
+	controllers.when { (start: Do.StartDataTransfer, connection) in
+		uploads.start(start, from: connection)
+	}
+	controllers.when { (file: Do.SetFileDescription, _) in
+		uploads.describe(file)
+	}
+	controllers.when { (chunk: Do.TransferData, connection) in
+		uploads.receive(chunk, from: connection, broadcastTo: controllers)
+	}
+}
+
+/// In-flight still uploads. Only touched from the switcher's event loop.
+final class StillUploads {
+	static let chunkSize: UInt16 = 1396
+	static let chunksPerRequest: UInt16 = 20
+
+	struct Upload {
+		let start: Do.StartDataTransfer
+		var name = ""
+		var hash = [UInt8](repeating: 0, count: 16)
+		var data = Data()
+		/// What the received run-length encoded bytes expand to. The upload is done when this reaches `start.size`.
+		var decodedSize = 0
+		var scannedBytes = 0
+		var chunksPending = StillUploads.chunksPerRequest
+
+		mutating func append(_ body: [UInt8]) {
+			data.append(contentsOf: body)
+			var offset = scannedBytes, size = decodedSize
+			data.withUnsafeBytes { buffer in
+				while offset + 8 <= buffer.count {
+					if buffer.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == Media.repeatMarker {
+						guard offset + 24 <= buffer.count else { break } // run split across chunks: wait for the rest
+						size += Int(UInt64(bigEndian: buffer.loadUnaligned(fromByteOffset: offset + 8, as: UInt64.self))) * 8
+						offset += 24
+					} else {
+						size += 8
+						offset += 8
+					}
+				}
+			}
+			(scannedBytes, decodedSize) = (offset, size)
+		}
+	}
+
+	private var uploads = [UInt16: Upload]()
+	private let onStill: (Still) -> Void
+
+	init(onStill: @escaping (Still) -> Void) {
+		self.onStill = onStill
+	}
+
+	func start(_ start: Do.StartDataTransfer, from connection: ConnectionState) {
+		// ponytail: stills only (store 0); clip stores and clear/download modes are ignored.
+		guard start.store == 0, start.mode == .write || start.mode == .write2 else { return }
+		uploads[start.transferID] = Upload(start: start)
+		requestChunks(start.transferID, from: connection)
+	}
+
+	func describe(_ file: Do.SetFileDescription) {
+		uploads[file.transferID]?.name = file.name
+		uploads[file.transferID]?.hash = Array(file.hash)
+	}
+
+	func receive(_ chunk: Do.TransferData, from connection: ConnectionState, broadcastTo controllers: SwitcherConnections) {
+		guard var upload = uploads[chunk.transferID] else { return }
+		upload.append(chunk.body)
+		upload.chunksPending -= 1
+
+		guard upload.decodedSize >= Int(upload.start.size) else {
+			if upload.chunksPending == 0 {
+				upload.chunksPending = Self.chunksPerRequest
+				requestChunks(chunk.transferID, from: connection)
+			}
+			uploads[chunk.transferID] = upload
+			return
+		}
+
+		uploads[chunk.transferID] = nil
+		connection.send(Did.FinishDataTransfer(id: chunk.transferID))
+		controllers.send(MediaPoolStill(slot: upload.start.frameNumber, name: upload.name, hash: upload.hash))
+
+		let pixels = Int(upload.start.size) / 4
+		let width = Self.width(forPixelCount: pixels)
+		onStill(Still(
+			slot: upload.start.frameNumber,
+			name: upload.name,
+			width: width,
+			height: pixels / width,
+			rgba: Media.decodeRunLength(yuvData: upload.data, uncompressedByteCount: Int(upload.start.size))
+		))
+	}
+
+	private func requestChunks(_ transferID: UInt16, from connection: ConnectionState) {
+		connection.send(Do.RequestDataChunks(transferID: transferID, chunkSize: Self.chunkSize, chunkCount: Self.chunksPerRequest))
+	}
+
+	/// Stills are sent at the switcher's video resolution; only the pixel count is known, so map it back to a width.
+	static func width(forPixelCount pixels: Int) -> Int {
+		let known = [3840 * 2160: 3840, 1920 * 1080: 1920, 1280 * 720: 1280, 720 * 576: 720, 720 * 486: 720]
+		return known[pixels] ?? max(1, Int((Double(pixels) * 16 / 9).squareRoot()))
+	}
+}
+
+/// `MPfe`: tells controllers what is in a media pool still slot.
+/// Byte layout matches the `MPfe` frames captured from a real switcher in Swift-Atem's initial state:
+/// bank, pad, slot (UInt16), isUsed, hash (16), pad, name length (UInt16), name.
+struct MediaPoolStill: SerializableMessage {
+	static let title = Message.Title(string: "MPfe")
+
+	let slot: UInt16
+	let name: String
+	let hash: [UInt8]
+
+	init(slot: UInt16, name: String, hash: [UInt8]) {
+		(self.slot, self.name, self.hash) = (slot, name, hash)
+	}
+
+	init(with bytes: ArraySlice<UInt8>) throws {
+		let parsed = try Did.ChangeMediaPlayerFrameDescription(with: bytes)
+		let start = bytes.startIndex
+		self.init(slot: UInt16(bytes[start + 2]) << 8 | UInt16(bytes[start + 3]), name: parsed.name, hash: Array(bytes[start + 5 ..< start + 21]))
+	}
+
+	var dataBytes: [UInt8] {
+		let nameBytes = Array(name.utf8.prefix(64))
+		let hashBytes = Array((hash + Array(repeating: 0, count: 16)).prefix(16))
+		var bytes: [UInt8] = [0, 0, UInt8(slot >> 8), UInt8(slot & 0xff), 1] + hashBytes + [0]
+		bytes += [UInt8(nameBytes.count >> 8), UInt8(nameBytes.count & 0xff)] + nameBytes
+		bytes += Array(repeating: 0, count: (4 - bytes.count % 4) % 4)
+		return bytes
+	}
+
+	var debugDescription: String { "Media pool still \(slot): '\(name)'" }
+}

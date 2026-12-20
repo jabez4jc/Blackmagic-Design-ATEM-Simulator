@@ -1,0 +1,17 @@
+# Vendored Swift-Atem
+
+The `Atem` library from [Dev1an/Swift-Atem](https://github.com/Dev1an/Swift-Atem) at tag `2.0.0-alpha.2`, the only release with media pool support. The DocC catalogue and the example executables are left out.
+
+Local changes:
+
+- **Misaligned memory access.** Current Swift traps on these in debug builds:
+  - `Messages/Message.swift`: `Message.Title.init(string:)` builds the `UInt32` from the four bytes instead of reading the string literal through a rebound pointer. It crashed when the first message handler was registered.
+  - `Utilities/IntOperators.swift`: `FixedWidthInteger.init(from:)` uses `loadUnaligned`, and `UnsafeMutableBufferPointer.write(_:at:)` uses `storeBytes`. Every incoming message was parsed through the read.
+  - `MediaTransferManager.swift`: uses `loadUnaligned` when scanning for run-length markers.
+- **Still colour conversion** (`MediaConverter/422 ABLARL YUV.swift`), now BT.709 studio range throughout:
+  - The decoder (`rgba(from:)`) mixed 8-bit and 10-bit values when computing green, so pure red came back with green at 68. It's now the exact inverse of the encoder.
+  - The encoder scaled chroma by 4 instead of 896/255, which oversaturated uploaded stills by about 14%.
+
+- **Switcher model selection.** In `Switcher.swift`, `Switcher.init` takes an `initialState` (the message payloads sent to each controller that connects); the built-in state (`initialMessages`) is now public. A client is now dropped only once 500 packets are unacknowledged, up from 50, because larger switchers such as the Constellation 8K send about 80 packets of initial state before the first acknowledgement.
+
+Drop this folder and go back to the upstream package once a release includes equivalent fixes.
