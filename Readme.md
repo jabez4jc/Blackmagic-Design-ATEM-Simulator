@@ -1,6 +1,6 @@
 # ATEM Simulator
 
-A macOS app that pretends to be a Blackmagic Design ATEM switcher, so you can use ATEM Software Control without the hardware. Pick from 15 real switcher models, upload stills to the media pool, and change multiview settings; the simulator answers the way the switcher would and shows you what it received.
+A Mac app, and a windowless version for Windows and Linux, that pretends to be a Blackmagic Design ATEM switcher, so you can use ATEM Software Control without the hardware. Pick from 15 real switcher models, upload stills to the media pool, and change multiview settings; the simulator answers the way the switcher would and shows you what it received.
 
 ![ATEM Software Control connected to the simulator, acting as an ATEM Mini Extreme ISO G2](Screenshots/software-control-switcher.png)
 
@@ -71,6 +71,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
 - **Simulator window**: shows the Mac's IP addresses with a Copy button for connecting from other devices, the media pool stills, each input's picture, and the multiview settings. **Program View**, **Preview View** and **Aux View** open those outputs full size in windows of their own. The window sizes itself to show every section, up to the screen's height, whenever the content changes (another model, stills arriving); beyond that it scrolls.
+- **Windows and Linux**: the switcher runs [without a window](#without-a-window), with its outputs in a web browser. Windows has a ready-to-run download.
 - **Browser view**: any device on the network can open the multiviews, program, preview and auxes in a web browser at `http://<IP address>:9910` (see below).
 - **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and draws each multiview in a window of its own (see below).
 - **Switching**: Cut and Auto swap program and preview and take or drop the keyers selected for the next transition. Auto and the T-bar run frame by frame at the model's frame rate, for the rate of the chosen style (mix, dip, wipe, DVE, or a stinger's clip length). Choosing a style or changing its rate shows straight away in ATEM Software Control's transition rate, as on a switcher. A wipe or DVE transition with flip-flop on runs the other way each time. Preview transitions, fade to black (and cutting straight to or from black), and downstream keyer Auto and Tie work too.
@@ -87,7 +88,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 - **Clocks**: the switcher's timecode free runs or follows the time of day, can be set and is reported when a controller asks. On models with a display clock, it counts down, counts up or shows the time of day, and can be started, stopped and reset.
 - **Resets**: resetting a Fairlight input's or the master's equaliser or dynamics, an advanced chroma key's adjustments, a source's peak levels, an input's names, or an audio routing output's source puts back what the model's recording has, which stands in for the switcher's defaults.
 - **Remote sources**: ATEM Software Control's Remote Source Setup works: sources can be added (with a new key when none is given) and removed, renamed, given a new key, turned on and off and linked to an input, and Internet Setup's address and port change and Auto Detect probes. Nothing streams: a linked input keeps its test picture, and the probe always finds the switcher unreachable, as recorded.
-- **VISCA cameras**: in ATEM Software Control's VISCA Camera Setup, IP cameras can be added, turned on and off and removed, and given to inputs under Camera Control (removing a camera takes it off its inputs). The address you type is really pinged from the Mac, so the add dialog warns about an address nothing answers, as with a switcher; an address another camera has is a conflict. Nothing speaks VISCA, so cameras stay disconnected.
+- **VISCA cameras**: in ATEM Software Control's VISCA Camera Setup, IP cameras can be added, turned on and off and removed, and given to inputs under Camera Control (removing a camera takes it off its inputs). The address you type is really pinged from the computer running the simulator, so the add dialog warns about an address nothing answers, as with a switcher; an address another camera has is a conflict. Nothing speaks VISCA, so cameras stay disconnected.
 - **HyperDeck control**: decks the model's recording has connected (the Mini Extreme ISO G2's has a HyperDeck Studio Mini with 12 clips) can have their disk and clip chosen, play at normal or shuttle speeds frame by frame at the deck's frame rate, stop, record, cue to a time and jog. At a clip's end a deck loops, stops (single clip, or the last clip) or goes on to the next clip. With auto roll on, cutting the deck's input to program starts it playing. The deck's IP address, input and auto roll settings can be changed. Decks don't produce a picture: their input shows the usual test picture.
 - **Startup state**: File › Save Startup State in ATEM Software Control saves the switcher's settings for that model, and the simulator starts from them (instead of the recording) until File › Clear Startup State. They are kept in `~/Library/Application Support/AtemSimulator/Startup State`.
 - **Network discovery**: advertises itself over Bonjour like a real switcher, so it appears in ATEM Software Control's list of switchers on the network.
@@ -95,8 +96,9 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 ## Requirements
 
-- macOS 13 or later
-- Swift 5.9 or later. The Xcode Command Line Tools are enough (`xcode-select --install`).
+- The Mac app: macOS 13 or later.
+- The Windows download: 64-bit Windows 10 or 11.
+- To build from source: Swift 5.9 or later. On a Mac the Xcode Command Line Tools are enough (`xcode-select --install`); Linux and Windows need the Swift toolchain from [swift.org](https://www.swift.org/install/).
 - ATEM Software Control. The bundled models were checked with version 11.0.2.
 
 ## Download
@@ -122,6 +124,8 @@ To run it from source instead:
 ```sh
 swift run -c release AtemSimulator
 ```
+
+On Windows or Linux, see [Without a window](#without-a-window) instead.
 
 The simulator window opens, sized to show all its sections, and the simulator starts listening on UDP port 9910 on every network interface.
 
@@ -149,7 +153,7 @@ On Windows the switcher and the browser view use Winsock sockets of their own, b
 
 ### Network discovery
 
-While it's on, the simulator registers a Bonjour `_blackmagic._tcp` service on port 9910, with the TXT record fields real switchers publish: `class=AtemSwitcher`, `name`, `device name`, `protocol version`, `release version` and `unique id`. Each model gets its own stable `unique id`, so changing the model looks like a different switcher. To see the advertisement, run `dns-sd -B _blackmagic._tcp`.
+On a Mac, while it's on, the simulator registers a Bonjour `_blackmagic._tcp` service on port 9910, with the TXT record fields real switchers publish: `class=AtemSwitcher`, `name`, `device name`, `protocol version`, `release version` and `unique id`. Each model gets its own stable `unique id`, so changing the model looks like a different switcher. To see the advertisement, run `dns-sd -B _blackmagic._tcp`.
 
 ### Taking macros to a real switcher
 
@@ -216,15 +220,15 @@ The page draws the same picture as the multiview windows, with uploaded stills a
 - The simulator sends no video over the network; its pictures are only drawn in the multiview window. Keys are approximations (see Multiview), and shadows, border softness and bevel aren't drawn. DVE transitions move in straight lines, without a switcher's motion curves.
 - Changes last until the simulator restarts, unless saved as the startup state. Macro steps, uploaded stills and clips aren't part of the startup state.
 - Changing the video mode changes only the mode controllers see: the simulator keeps drawing at the recording's size and frame rate.
-- Macros are kept through restarts, one file a model in `~/Library/Application Support/AtemSimulator/Macros`, as a switcher keeps them; commands recorded in the simulator that the macro file format doesn't cover are lost then. Only the common macro steps listed above are read and written: other steps in an uploaded macro don't run, and other commands recorded in the simulator run but are left out of its download.
+- Macros are kept through restarts, one file a model in `~/Library/Application Support/AtemSimulator/Macros` on a Mac (in the user's application data folder on Windows and Linux), as a switcher keeps them; commands recorded in the simulator that the macro file format doesn't cover are lost then. Only the common macro steps listed above are read and written: other steps in an uploaded macro don't run, and other commands recorded in the simulator run but are left out of its download.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - Each model can only do what its recording shows it has. ATEM Software Control enables some settings only after the switcher has reported them, and no recording has: Disable Timecode for all Outputs, the USB connection's function, M/E shadows and arming, converted and SD down-converted output modes, extended input port types, external audio control, and Blackmagic Cloud streaming destinations. They stay greyed out or absent, as on a switcher without them. Most recordings come from older firmware, so features added since are missing until a newer recording is added. A message the simulator can't take from a recording is never made up: ATEM Software Control drops the connection on one it doesn't expect.
-- Nothing outside the Mac is reached. Remote sources and VISCA cameras can be set up but never connect: a linked remote source and a VISCA camera's input keep their test picture, cameras stay disconnected, and the internet probe always finds the switcher unreachable, as recorded. The VISCA address ping is real, from the Mac. Decks don't produce a picture.
+- Nothing outside the computer running the simulator is reached. Remote sources and VISCA cameras can be set up but never connect: a linked remote source and a VISCA camera's input keep their test picture, cameras stay disconnected, and the internet probe always finds the switcher unreachable, as recorded. The VISCA address ping is real, from that computer. Decks don't produce a picture.
 - There's no sound: clip audio uploads are announced and can be renamed and cleared, but the sound isn't kept.
-- Some commands are accepted and change nothing, as nothing a controller sees would change: setting the time of day (the clocks follow the Mac's), pausing streaming, camera control flush timing, and scanning for serial VISCA cameras (there are none).
+- Some commands are accepted and change nothing, as nothing a controller sees would change: setting the time of day (the clocks follow the computer's), pausing streaming, camera control flush timing, and scanning for serial VISCA cameras (there are none).
 - After a stinger, its media player is cued back to the clip's first frame; whether a switcher cues to the start or to the preroll frame isn't known.
 - When a multiview window's source changes, its audio-meter and safe-area capability flags stay as recorded; a real switcher updates them.
-- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and audio meters from its Audio page, both Fairlight and the classic mixer (Television Studio HD). Its Camera page shows the simulated cameras and follows camera control changes made by another controller. Recording (REC and STOP) and streaming (ON AIR and OFF) have been run from its Output panel on the Mini Extreme ISO. Its HyperDeck panel (on the Mini Extreme ISO G2) lists the deck's clips and shows the clip's length, time elapsed and time remaining; Play, Stop and Next Clip work from it. Save Startup State and Clear Startup State have been used from its File menu, and the saved state came back after restarting both apps. Macros recorded in the simulator with every common step were saved with File › Save As and showed every step; edited and restored with File › Restore, it ran in the simulator. On the Mini Extreme ISO G2 these Settings have been used from it: General (network discovery, Internet Setup's address, port and Auto Detect), Sources (Remote Source Setup: add, new key, on and off, rename, remove; linking a remote source to an input), Camera Control (VISCA Camera Setup: add with the address ping, on and off, remove; each input's VISCA camera and camera type) and Audio (the analog inputs' −20 dB pad); so have the Chroma tab and SuperSource's Art border on its Palettes. Clip audio, the audio routing reset, the stinger preroll and keys moving with DVE transitions are checked by `SimulatorCheck` or offscreen renders only.
+- Multiview changes are checked with `SimulatorCheck` (below), not yet from ATEM Software Control's multiview settings. Switching and a macro run have been watched in ATEM Software Control 11.0.2 while another controller drove the simulator. Media pool uploads and thumbnails have been checked from ATEM Software Control 11.0.2's Media page, and audio meters from its Audio page, both Fairlight and the classic mixer (Television Studio HD). Its Camera page shows the simulated cameras and follows camera control changes made by another controller. Recording (REC and STOP) and streaming (ON AIR and OFF) have been run from its Output panel on the Mini Extreme ISO. Its HyperDeck panel (on the Mini Extreme ISO G2) lists the deck's clips and shows the clip's length, time elapsed and time remaining; Play, Stop and Next Clip work from it. Save Startup State and Clear Startup State have been used from its File menu, and the saved state came back after restarting both apps. Macros recorded in the simulator with every common step were saved with File › Save As and showed every step; edited and restored with File › Restore, it ran in the simulator. On the Mini Extreme ISO G2 these Settings have been used from it: General (network discovery, Internet Setup's address, port and Auto Detect), Sources (Remote Source Setup: add, new key, on and off, rename, remove; linking a remote source to an input), Camera Control (VISCA Camera Setup: add with the address ping, on and off, remove; each input's VISCA camera and camera type) and Audio (the analog inputs' −20 dB pad); so have the Chroma tab and SuperSource's Art border on its Palettes. Clip audio, the audio routing reset, the stinger preroll and keys moving with DVE transitions are checked by `SimulatorCheck` or offscreen renders only. On Windows and Linux the simulator passes `SimulatorCheck` on every CI build, but hasn't yet been used there with ATEM Software Control.
 
 ## Checking the simulator
 
@@ -232,7 +236,7 @@ The page draws the same picture as the multiview windows, with uploaded stills a
 swift run -c release -Xswiftc -enable-testing SimulatorCheck
 ```
 
-Drives the simulator over UDP with Swift-Atem's controller and checks:
+Drives the simulator over UDP with Swift-Atem's controller and checks the following. CI runs it on macOS, Linux and Windows for every push.
 
 - every bundled recording loads, and the simulator's state replays it byte for byte;
 - a 1080p still upload is reassembled, decoded and announced back, using the same exchange ATEM Software Control uses;
