@@ -139,6 +139,7 @@ final class Watcher {
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
 			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)
 			record(MPAS.self, switcher); record(InMp.self, switcher); record(AROP.self, switcher)
+			record(vsDp.self, switcher); record(vscR.self, switcher); record(vspg.self, switcher); record(InVs.self, switcher)
 			record(RIMs.self, switcher); record(RILo.self, switcher); record(RIMd.self, switcher); record(RSDs.self, switcher); record(RSis.self, switcher); record(RSpr.self, switcher)
 			record(FMLv.self, switcher); record(FDLv.self, switcher); record(FASP.self, switcher); record(MPfe.self, switcher); record(CCdP.self, switcher); record(MPCS.self, switcher); record(RCPS.self, switcher)
 			record(KBfT.self, switcher); record(KeBP.self, switcher); record(FEna.self, switcher); record(FMAO.self, switcher); record(FIEP.self, switcher); record(auSE.self, switcher); record(auSS.self, switcher); record(FTDE.self, switcher)

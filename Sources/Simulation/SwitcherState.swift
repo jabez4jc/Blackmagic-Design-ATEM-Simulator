@@ -91,7 +91,7 @@ final class SwitcherState {
 		"LdPr": [0: []], "FMMT": [0: []], "TlMe": [0: [Slot(0, 1)]],
 		"AiVM": [0: []], "ClrM": [0: []], "DTOE": [0: []], "SSCs": [0: []], "SSDC": [0: []], "SLow": [0: []], "SPtM": [0: []],
 		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(2, 2)]], "auSS": [0: [Slot(2, 2)]],
-		"V3sl": [0: []], "SPZS": [0: []], "vsDp": [0: [Slot(2, 4)]],
+		"V3sl": [0: []], "SPZS": [0: []], "vsDp": [0: [Slot(0, 4)]], "vscp": [0: []],
 		"CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
@@ -323,12 +323,12 @@ extension SettingCommand {
 	                    fields: [Field(bit: nil, set: Slot(0, 1), state: Slot(0, 1))]),
 	     SettingCommand("CPZS", state: "SPZS", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
 	                    fields: [Field(bit: 1, set: Slot(4, 4), state: Slot(0, 4))]),
-	     // vsDP: mask, -, -, -, VISCA device (UInt32), enabled, name (64), URL (64) → vsDp: -, -, then the same, two bytes
-	     // earlier.
-	     SettingCommand("vsDP", state: "vsDp", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 4, state: 2, size: 4)],
-	                    fields: [(8, 1), (9, 64), (73, 64)].enumerated().map {
-	                    	Field(bit: 1 << UInt64($0.offset), set: Slot($0.element.0, $0.element.1), state: Slot($0.element.0 - 2, $0.element.1))
-	                    })]
+	     // vsDP: mask, -, -, -, VISCA device (UInt32), enabled, name (64), URL (64) → vsDp: device (UInt32), enabled,
+	     // connection (0 IP, 1 serial), state (0 disconnected, 1 connecting, 2 connected), name (64), URL (64), serial
+	     // address. From BMDSwitcherAPI's CBMDSwitcherViscaDevice constructor and getters.
+	     SettingCommand("vsDP", state: "vsDp", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 4, state: 0, size: 4)],
+	                    fields: [Field(bit: 1, set: Slot(8, 1), state: Slot(4, 1)), Field(bit: 2, set: Slot(9, 64), state: Slot(7, 64)),
+	                             Field(bit: 4, set: Slot(73, 64), state: Slot(71, 64))])]
 
 	/// A keyer setting: mix effect, keyer, then `fields`.
 	private static func keyed(_ title: String, _ state: String, mask: Slot?, _ fields: [Field]) -> SettingCommand {
