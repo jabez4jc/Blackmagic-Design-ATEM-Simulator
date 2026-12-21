@@ -101,7 +101,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 ## Download
 
-Download `ATEM-Simulator-1.1.0.zip` from the [Releases](https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
+Download `ATEM-Simulator-1.2.0.zip` from the [Releases](https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
 The app isn't signed with an Apple Developer ID or notarized (that takes a paid Apple Developer Program membership), so macOS blocks the first launch with "Apple could not verify ATEM Simulator is free of malware". To open it anyway, once:
 
@@ -110,6 +110,8 @@ The app isn't signed with an Apple Developer ID or notarized (that takes a paid 
 - **Or in Terminal**: `xattr -dr com.apple.quarantine "/Applications/ATEM Simulator.app"`
 
 macOS then asks to let it find devices on your local network, which is how controllers on other Macs reach it, and for camera access the first time an input shows a camera.
+
+**On Windows**, download `ATEM-Simulator-Windows-1.2.0.zip`, unzip it and double-click **ATEM Simulator.exe**: it runs [without a window](#without-a-window), with its outputs in a web browser. `ReadMe.txt` in the zip covers choosing a model, the first-launch warning (it isn't code signed, so click **More info**, then **Run anyway**) and connecting. It needs 64-bit Windows 10 or 11, and nothing else installed.
 
 To build the app yourself, run `Scripts/make-app.sh`. It writes `dist/ATEM Simulator.app` and a zip of it, using only the Command Line Tools. `Scripts/make-icon.swift` draws the icon.
 
@@ -143,7 +145,7 @@ swift run -c release AtemSimulatorHeadless --input 3=talk.mp4 --input 4=logo.png
 
 Without the app, an open browser page also does the drawing the simulator needs: **Capture Still** stores program as the page renders it, inputs' files included, and a chroma key's sample box takes its colour from the page's picture. Keep a page open while you use them: with none open, a capture is mid grey and sampling leaves the key colour as it is.
 
-On Windows the switcher and the browser view use Winsock sockets of their own, because SwiftNIO's Windows sockets close on a routine "try again" result ([apple/swift-nio#3708](https://github.com/apple/swift-nio/pull/3708)). Every CI build checks it on Windows and packages it with the Swift runtime, as `ATEM-Simulator-Windows`, so it runs without Swift installed.
+On Windows the switcher and the browser view use Winsock sockets of their own, because SwiftNIO's Windows sockets close on a routine "try again" result ([apple/swift-nio#3708](https://github.com/apple/swift-nio/pull/3708)). Every CI build checks it on Windows. Releases include it packaged with the Swift runtime (see [Download](#download)), so it runs without Swift installed.
 
 ### Network discovery
 

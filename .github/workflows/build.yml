@@ -49,6 +49,7 @@ jobs:
           $runtime = Split-Path (Get-Command swiftCore.dll).Source
           Copy-Item "$runtime\*.dll" $out
           Copy-Item LICENSE $out
+          Copy-Item Scripts\Windows-ReadMe.txt "$out\ReadMe.txt"
           Get-ChildItem $out
       - name: Test the package without Swift
         shell: pwsh
