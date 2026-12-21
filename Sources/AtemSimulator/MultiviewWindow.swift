@@ -28,6 +28,25 @@ struct MultiviewWindow: View {
 	}
 }
 
+/// The program output full size, as a switcher sends it to its program monitor: the same picture still capture takes.
+struct ProgramWindow: View {
+	@ObservedObject var model: SimulatorModel
+
+	var body: some View {
+		let (width, height) = model.switcherModel.frameSize
+		TimelineView(.animation(minimumInterval: 1 / 25)) { timeline in
+			Canvas { context, size in
+				MultiviewPainter(picture: model.picture, stills: model.stills, time: timeline.date.timeIntervalSinceReferenceDate, frames: model.feeds.frames, clips: model.clips)
+					.paintProgram(in: &context, size: size)
+			}
+		}
+		.aspectRatio(CGFloat(width) / CGFloat(height), contentMode: .fit)
+		.frame(minWidth: 480, minHeight: 270)
+		.background(Color.black)
+		.navigationTitle("Program · \(model.switcherModel.name)")
+	}
+}
+
 struct MultiviewPainter {
 	let picture: SwitcherPicture
 	let stills: [UInt16: SimulatorModel.ShownStill]

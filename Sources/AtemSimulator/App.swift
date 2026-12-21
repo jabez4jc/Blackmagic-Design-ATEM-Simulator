@@ -48,7 +48,11 @@ struct AtemSimulatorApp: App {
 						Divider()
 						InputsView(feeds: model.feeds, picture: model.picture)
 						Divider()
-						Text("Multiview").font(.headline)
+						HStack {
+							Text("Multiview").font(.headline)
+							Spacer()
+							OpenProgramButton()
+						}
 						if model.picture.multiviews.isEmpty {
 							Text("This model has no multiview.").font(.caption).foregroundStyle(.secondary)
 						}
@@ -69,6 +73,19 @@ struct AtemSimulatorApp: App {
 			MultiviewWindow(model: model, index: index ?? 0)
 		}
 		.defaultSize(width: 960, height: 540)
+
+		Window("Program", id: "program") {
+			ProgramWindow(model: model)
+		}
+		.defaultSize(width: 960, height: 540)
+	}
+}
+
+struct OpenProgramButton: View {
+	@Environment(\.openWindow) private var openWindow
+
+	var body: some View {
+		Button("Program View") { openWindow(id: "program") }
 	}
 }
 
