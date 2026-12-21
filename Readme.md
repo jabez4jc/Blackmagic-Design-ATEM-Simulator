@@ -238,7 +238,7 @@ Scripts/generate-commands.py sofie-atem-connection
 
 ## Credits
 
-- The project began in 2018 as a fork of [Dev1an/Atem-Simulator](https://github.com/Dev1an/Atem-Simulator) by Damiaan Dufaux, with contributions from Todd Eichel; it has since been rewritten. Its history is kept in this repository.
+- The project began in 2018 as a fork of [Dev1an/Atem-Simulator](https://github.com/Dev1an/Atem-Simulator) by Damiaan Dufaux, with contributions from Todd Eichel; it has since been rewritten from scratch. Its original history is in that repository.
 - [Swift-Atem](https://github.com/Dev1an/Swift-Atem) by Damiaan Dufaux (MIT). [Vendor/Swift-Atem](Vendor/Swift-Atem) is a copy of 2.0.0-alpha.2 with fixes; its README lists them.
 - Switcher recordings from [Sofie atem-connection](https://github.com/Sofie-Automation/sofie-atem-connection)'s test fixtures (MIT, commit `de1156f`); the licence is in [Sources/Simulation/Recordings](Sources/Simulation/Recordings).
 - ATEM and ATEM Software Control are products of Blackmagic Design. This project isn't affiliated with Blackmagic Design.
