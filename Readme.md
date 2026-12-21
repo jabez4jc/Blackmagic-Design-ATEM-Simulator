@@ -70,6 +70,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
+- **Simulator window**: shows the Mac's IP addresses with a Copy button for connecting from other devices, the media pool stills, each input's picture, and the multiview settings. **Program View**, **Preview View** and **Aux View** open those outputs full size in windows of their own. The window sizes itself to show every section, up to the screen's height, whenever the content changes (another model, stills arriving); beyond that it scrolls.
 - **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and draws each multiview in a window of its own (see below).
 - **Switching**: Cut and Auto swap program and preview and take or drop the keyers selected for the next transition. Auto and the T-bar run frame by frame at the model's frame rate, for the rate of the chosen style (mix, dip, wipe, DVE, or a stinger's clip length). Choosing a style or changing its rate shows straight away in ATEM Software Control's transition rate, as on a switcher. A wipe or DVE transition with flip-flop on runs the other way each time. Preview transitions, fade to black (and cutting straight to or from black), and downstream keyer Auto and Tie work too.
 - **Tally**: tally by input and by source follows M/E 1 as a switcher's does: program (with preview during a transition, keys and downstream keys on air, and SuperSource's sources) and preview, so ATEM Software Control's Camera page and other tally users see which cameras are on air.
@@ -119,7 +120,7 @@ To run it from source instead:
 swift run -c release
 ```
 
-The simulator window opens and the simulator starts listening on UDP port 9910 on every network interface.
+The simulator window opens, sized to show all its sections, and the simulator starts listening on UDP port 9910 on every network interface.
 
 - **ATEM Software Control** lists it under **ATEM Switchers on Network** as "*model* Simulator", for example "ATEM Mini Extreme ISO Simulator". Pick it there, or enter an IP address.
 - **Apps on the same Mac** can connect to `127.0.0.1`.
