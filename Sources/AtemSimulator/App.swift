@@ -6,6 +6,7 @@ import Simulation
 struct AtemSimulatorApp: App {
 	@NSApplicationDelegateAdaptor private var delegate: AppDelegate
 	@StateObject private var model = SimulatorModel()
+	@State private var fitter = WindowFitter()
 
 	var body: some Scene {
 		Window("ATEM Simulator", id: "main") {
@@ -62,10 +63,13 @@ struct AtemSimulatorApp: App {
 						}
 					}
 					.frame(maxWidth: .infinity, alignment: .topLeading)
+					.background(HeightReader { fitter.content = $0 })
 				}
+				.background(HeightReader { fitter.viewport = $0 })
 			}
 			.padding(24)
-			.frame(minWidth: 560, minHeight: 600, alignment: .topLeading)
+			.frame(minWidth: 560, minHeight: 300, alignment: .topLeading)
+			.background(WindowFinder { fitter.window = $0 })
 			.onAppear { model.setPower(true) }
 		}
 		.windowResizability(.contentMinSize)
@@ -132,6 +136,52 @@ struct AddressesView: View {
 			if !address.hasPrefix("169.254.") { found.append((String(cString: entry.pointee.ifa_name), address)) }
 		}
 		return found
+	}
+}
+
+/// Grows or shrinks the main window so its scrolling content shows in full, up to the screen's height, whenever
+/// the content changes (another model, stills arriving). Only changes in content resize it, so a size the user drags stays.
+@MainActor
+final class WindowFitter {
+	weak var window: NSWindow? {
+		didSet { DispatchQueue.main.async { self.fit() } }
+	}
+	var viewport: CGFloat = 0
+	var content: CGFloat = 0 {
+		didSet { if abs(content - oldValue) > 1 { DispatchQueue.main.async { self.fit() } } }
+	}
+
+	private func fit() {
+		guard let window, let screen = window.screen?.visibleFrame, viewport > 0 else { return }
+		var frame = window.frame
+		let height = min(max(frame.height + content - viewport, window.minSize.height), screen.height)
+		frame.origin.y = max(frame.maxY - height, screen.minY)
+		frame.size.height = height
+		if frame.maxY > screen.maxY { frame.origin.y = screen.maxY - height }
+		window.setFrame(frame, display: true, animate: true)
+	}
+}
+
+/// Hands over the window a view is in.
+struct WindowFinder: NSViewRepresentable {
+	let found: (NSWindow) -> Void
+	func makeNSView(context: Context) -> NSView {
+		let view = NSView()
+		DispatchQueue.main.async { if let window = view.window { found(window) } }
+		return view
+	}
+	func updateNSView(_ view: NSView, context: Context) {}
+}
+
+/// Reports the height of the view it's the background of, now and whenever it changes.
+struct HeightReader: View {
+	let changed: (CGFloat) -> Void
+	var body: some View {
+		GeometryReader { geometry in
+			Color.clear
+				.onAppear { changed(geometry.size.height) }
+				.onChange(of: geometry.size.height) { changed($0) }
+		}
 	}
 }
 
