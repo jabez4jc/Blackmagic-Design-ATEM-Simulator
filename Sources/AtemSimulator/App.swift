@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import Atem
 import Simulation
@@ -312,6 +313,8 @@ final class SimulatorModel: ObservableObject {
 	private var switcher: Switcher?
 	private var advertisement: Advertisement?
 	private var web: WebViewer?
+	/// Keeps the browser view's input files in step with the inputs' choices.
+	private var feedsWatch: AnyCancellable?
 	/// Random per install, so each model gets a stable `unique id` that differs from other copies of the simulator.
 	private let installID: String = {
 		if let id = UserDefaults.standard.string(forKey: "installID") { return id }
@@ -356,6 +359,10 @@ final class SimulatorModel: ObservableObject {
 			let model = switcherModel
 			// The outputs in a web browser, on TCP 9910; the simulator works without it.
 			let web = WebViewer(model: model)
+			// Video files show in the browser too; cameras only exist on this Mac, so the browser shows their test pictures.
+			feedsWatch = feeds.$choices.sink { [weak web] choices in
+				web?.setInputs(choices.compactMapValues { if case let .file(url) = $0 { url } else { nil } })
+			}
 			do { try web.start(); self.web = web } catch { self.error = "No browser view: couldn't listen on TCP port \(WebViewer.port): \(error)" }
 			let switcher = Switcher(initialState: model.initialState) { controllers in
 				simulateSwitcher(controllers, model: model, onStill: { still in

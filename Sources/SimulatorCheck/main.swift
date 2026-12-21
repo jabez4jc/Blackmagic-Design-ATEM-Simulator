@@ -8,6 +8,7 @@
 // Run with `swift run SimulatorCheck` while the app is NOT running (both use UDP 9910). Exits non-zero on failure.
 import Foundation
 import Atem
+import NIOHTTP1
 @testable import Simulation
 
 func check(_ condition: Bool, _ message: String) {
@@ -674,6 +675,33 @@ let (stillStatus, _, served5) = web.respond(to: "/still/5")
 check(stillStatus == .ok && served5.count == 8 + 960 * 540 * 4 && served5[0 ..< 8] == [0, 0, 3, 0xc0, 0, 0, 2, 0x1c] && served5[8] == 200,
       "the browser viewer's still isn't 960x540 RGBA")
 check(web.respond(to: "/still/6").0 == .notFound, "the browser viewer serves a still that isn't there")
+// An input's file comes in byte ranges (browsers play video that way).
+let inputFile = startupStates.appending(path: "input.mp4")
+try? FileManager.default.createDirectory(at: startupStates, withIntermediateDirectories: true)
+try Data("0123456789".utf8).write(to: inputFile)
+web.setInputs([3: inputFile])
+func request(_ method: HTTPMethod, _ uri: String, headers: [(String, String)] = [], body: [UInt8] = []) -> WebViewer.Response {
+	web.respond(to: HTTPRequestHead(version: .http1_1, method: method, uri: uri, headers: HTTPHeaders(headers)), body: body)
+}
+let part = request(.GET, "/input/3?v=1", headers: [("Range", "bytes=2-5")])
+check(part.status == .partialContent && part.body == Array("2345".utf8) && part.type == "video/mp4"
+	&& part.headers.contains { $0 == ("Content-Range", "bytes 2-5/10") }, "an input file's byte range isn't served")
+check(request(.GET, "/input/4").status == .notFound, "the browser viewer serves an input that has no file")
+// Still capture and chroma sampling go to an open page (one asked for the picture just now) and come back by POST.
+let (frameWidth, frameHeight) = model.frameSize
+var captured: Data??, sampled: (red: Double, green: Double, blue: Double)??
+web.capture { captured = $0 }
+web.sample(4, in: SwitcherPicture.Sample(x: 0, y: 0, size: 0.1)) { sampled = $0 }
+let requests = (try? JSONSerialization.jsonObject(with: Data(web.respond(to: "/picture").2)) as? [String: Any])?["requests"] as? [String: Any]
+let captureID = (requests?["captures"] as? [Int])?.first, sampleID = ((requests?["samples"] as? [[String: Any]])?.first?["id"] as? Int)
+check(captureID != nil && sampleID != nil, "the picture doesn't carry the capture and sample requests: \(String(describing: requests))")
+check(request(.POST, "/capture/\(captureID!)", body: [1, 2, 3]).status == .badRequest, "a capture of the wrong size was taken")
+check(request(.POST, "/capture/\(captureID!)", body: [UInt8](repeating: 7, count: frameWidth * frameHeight * 4)).status == .noContent
+	&& captured??.count == frameWidth * frameHeight * 4, "a page's capture didn't reach the simulator")
+check(request(.POST, "/sample/\(sampleID!)", body: Array("[0.25, 0.5, 0.75]".utf8)).status == .noContent
+	&& sampled??.green == 0.5, "a page's sampled colour didn't reach the simulator")
+check(request(.POST, "/capture/\(captureID!)", body: [UInt8](repeating: 7, count: frameWidth * frameHeight * 4)).status == .notFound,
+      "a capture was answered twice")
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture and stills, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture, stills and input files and takes captures and samples from a page, and new controllers get the current state")
 exit(0)

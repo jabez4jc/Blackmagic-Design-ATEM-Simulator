@@ -7,8 +7,13 @@ import NIOHTTP1
 /// draws any multiview, program, preview or aux the way the app does, from the switcher's picture as JSON, and the
 /// uploaded stills and clip frames. Works wherever the simulator does, so it's the multiview on Linux and Windows.
 ///
+/// A page that's open also does the simulator's media work where there's no app to do it: it plays video and image
+/// files given to inputs, renders program for still capture and measures the colour under a chroma key's sample box.
+///
 /// Routes: `/` the page, `/viewer.js` its drawing code, `/picture` the picture, `/still/<slot>` and
-/// `/clip/<clip>/<frame>` an image: width and height (UInt32, big endian) then RGBA, straight alpha.
+/// `/clip/<clip>/<frame>` an image: width and height (UInt32, big endian) then RGBA, straight alpha. `/input/<input>`
+/// an input's file (byte ranges, for video). POST `/capture/<id>` program as RGBA at the model's frame size, and
+/// `/sample/<id>` a sampled colour as JSON `[red, green, blue]` (0 … 1), answering the picture's `requests`.
 public final class WebViewer {
 	public static let port = 9910
 	private let model: SwitcherModel
@@ -16,11 +21,20 @@ public final class WebViewer {
 	private var picture = SwitcherPicture()
 	private var stills = [UInt16: Image]()
 	private var clips = [Int: [UInt16: Image]]()
-	/// Goes up with every still or clip frame stored, so the page knows to fetch it again.
+	/// Goes up with every still, clip frame or input file stored, so the page knows to fetch it again.
 	private var version = 0
+	private var inputs = [UInt16: (url: URL, version: Int)]()
+	/// When a page last asked for the picture, by `ProcessInfo.systemUptime`.
+	private var lastPoll = -Double.infinity
+	private var nextRequest = 0
+	private var captures = [Int: (Data?) -> Void]()
+	private var samples = [Int: (fill: UInt16, box: SwitcherPicture.Sample, done: ((red: Double, green: Double, blue: Double)?) -> Void)]()
 	private var channel: Channel?
 
 	struct Image { var version: Int, bytes: [UInt8] }
+	struct Response {
+		var status: HTTPResponseStatus, type: String, body: [UInt8], headers = [(String, String)]()
+	}
 
 	public init(model: SwitcherModel) { self.model = model }
 
@@ -59,6 +73,44 @@ public final class WebViewer {
 		}
 	}
 
+	/// Video or image files the page shows on inputs (by source ID) instead of their test pictures.
+	public func setInputs(_ files: [UInt16: URL]) {
+		lock.withLock {
+			for (input, url) in files where inputs[input]?.url != url {
+				version += 1
+				inputs[input] = (url, version)
+			}
+			for input in inputs.keys where files[input] == nil { inputs[input] = nil }
+		}
+	}
+
+	/// Asks an open page to render program; `done` gets RGBA at the model's frame size, or nil when no page has asked for
+	/// the picture in the last 2 seconds or none answers within 3. `done` may be called on any thread.
+	public func capture(_ done: @escaping (Data?) -> Void) {
+		guard let id = request({ captures[$0] = done }) else { return done(nil) }
+		DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [weak self] in
+			if let done = self?.lock.withLock({ self?.captures.removeValue(forKey: id) }) { done(nil) }
+		}
+	}
+
+	/// Asks an open page for the average colour of `fill` under `box`, as `capture` does.
+	public func sample(_ fill: UInt16, in box: SwitcherPicture.Sample, _ done: @escaping ((red: Double, green: Double, blue: Double)?) -> Void) {
+		guard let id = request({ samples[$0] = (fill, box, done) }) else { return done(nil) }
+		DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [weak self] in
+			if let pending = self?.lock.withLock({ self?.samples.removeValue(forKey: id) }) { pending.done(nil) }
+		}
+	}
+
+	/// A new request ID, kept by `keep`, or nil when no page is open.
+	private func request(_ keep: (Int) -> Void) -> Int? {
+		lock.withLock {
+			guard ProcessInfo.processInfo.systemUptime - lastPoll < 2 else { return nil }
+			nextRequest += 1
+			keep(nextRequest)
+			return nextRequest
+		}
+	}
+
 	/// Width and height (UInt32, big endian), then RGBA shrunk to `maxWidth` by taking the nearest pixel.
 	static func encode(_ still: Still, maxWidth: Int) -> [UInt8] {
 		let (width, height) = (still.width, still.height)
@@ -79,6 +131,35 @@ public final class WebViewer {
 		return bytes
 	}
 
+	/// The answer to a request.
+	func respond(to head: HTTPRequestHead, body: [UInt8]) -> Response {
+		let parts = head.uri.split(separator: "?").first.map { $0.split(separator: "/").map(String.init) } ?? []
+		if head.method == .POST {
+			guard parts.count == 2, let id = Int(parts[1]) else { return Self.notFound }
+			switch parts[0] {
+			case "capture":
+				let (width, height) = model.frameSize
+				guard body.count == width * height * 4 else { return Response(status: .badRequest, type: "text/plain", body: Array("Wrong size".utf8)) }
+				guard let done = lock.withLock({ captures.removeValue(forKey: id) }) else { return Self.notFound }
+				done(Data(body))
+			case "sample":
+				guard let colour = (try? JSONSerialization.jsonObject(with: Data(body))) as? [Double], colour.count == 3 else {
+					return Response(status: .badRequest, type: "text/plain", body: Array("Wrong colour".utf8))
+				}
+				guard let pending = lock.withLock({ samples.removeValue(forKey: id) }) else { return Self.notFound }
+				pending.done((colour[0], colour[1], colour[2]))
+			default: return Self.notFound
+			}
+			return Response(status: .noContent, type: "text/plain", body: [])
+		}
+		guard head.method == .GET else { return Response(status: .methodNotAllowed, type: "text/plain", body: []) }
+		if parts.first == "input", parts.count == 2, let input = UInt16(parts[1]), let file = lock.withLock({ inputs[input] }) {
+			return Self.file(file.url, range: head.headers.first(name: "Range"))
+		}
+		let (status, type, body) = respond(to: head.uri)
+		return Response(status: status, type: type, body: body)
+	}
+
 	/// The answer to a GET of `path`: status, content type and body.
 	func respond(to path: String) -> (HTTPResponseStatus, String, [UInt8]) {
 		let parts = path.split(separator: "?").first.map { $0.split(separator: "/").map(String.init) } ?? []
@@ -91,13 +172,26 @@ public final class WebViewer {
 			object["model"] = model.name
 			object["frameSize"] = [model.frameSize.width, model.frameSize.height]
 			lock.withLock {
+				lastPoll = ProcessInfo.processInfo.systemUptime
 				object["stills"] = Dictionary(uniqueKeysWithValues: stills.map { ("\($0.key)", $0.value.version) })
 				object["clips"] = Dictionary(uniqueKeysWithValues: clips.map { clip, frames in
 					("\(clip)", Dictionary(uniqueKeysWithValues: frames.map { ("\($0.key)", $0.value.version) }))
 				})
+				object["inputs"] = Dictionary(uniqueKeysWithValues: inputs.map { input, file in
+					("\(input)", ["kind": Self.isImage(file.url) ? "image" : "video", "version": file.version] as [String: Any])
+				})
+				object["requests"] = [
+					"captures": Array(captures.keys),
+					"samples": samples.map { id, sample in
+						["id": id, "fill": Int(sample.fill), "box": ["x": sample.box.x, "y": sample.box.y, "size": sample.box.size]] as [String: Any]
+					},
+				]
 			}
-			let json = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
-			return (.ok, "application/json", [UInt8](json))
+			do {
+				return (.ok, "application/json", [UInt8](try JSONSerialization.data(withJSONObject: object)))
+			} catch {
+				return (.internalServerError, "text/plain", Array("The picture couldn't be encoded: \(error)".utf8))
+			}
 		case "still" where parts.count == 2:
 			if let slot = UInt16(parts[1]), let image = lock.withLock({ stills[slot] }) { return (.ok, "application/octet-stream", image.bytes) }
 		case "clip" where parts.count == 3:
@@ -109,32 +203,70 @@ public final class WebViewer {
 		return (.notFound, "text/plain", Array("Not found".utf8))
 	}
 
+	private static let notFound = Response(status: .notFound, type: "text/plain", body: Array("Not found".utf8))
+
 	private static func page(_ name: String, _ ext: String, type: String) -> (HTTPResponseStatus, String, [UInt8]) {
 		guard let url = SwitcherModel.resources.url(forResource: name, withExtension: ext, subdirectory: "Web"),
 		      let data = try? Data(contentsOf: url) else { return (.notFound, "text/plain", Array("Not found".utf8)) }
 		return (.ok, type, [UInt8](data))
 	}
 
+	static func isImage(_ url: URL) -> Bool { ["png", "jpg", "jpeg", "gif", "webp", "bmp"].contains(url.pathExtension.lowercased()) }
+
+	/// Part of a file: what `range` (`bytes=start-end`, end optional) asks for, at most 4 MB of it, or its start.
+	/// Browsers fetch video in ranges, and Safari won't play it without them.
+	static func file(_ url: URL, range: String?) -> Response {
+		guard let handle = try? FileHandle(forReadingFrom: url) else { return notFound }
+		defer { try? handle.close() }
+		let size = (try? handle.seekToEnd()).map(Int.init) ?? 0
+		var start = 0, end = size - 1
+		if let range, range.hasPrefix("bytes=") {
+			let bounds = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+			start = bounds.first.flatMap { Int($0) } ?? 0
+			if bounds.count > 1, let last = Int(bounds[1]) { end = min(last, size - 1) }
+		}
+		end = min(end, start + 4 * 1024 * 1024 - 1)
+		guard start >= 0, start < size || size == 0, end >= start || size == 0 else {
+			return Response(status: .init(statusCode: 416), type: "text/plain", body: [], headers: [("Content-Range", "bytes */\(size)")])
+		}
+		try? handle.seek(toOffset: UInt64(start))
+		let body = size == 0 ? [] : [UInt8]((try? handle.read(upToCount: end - start + 1)) ?? Data())
+		let types = ["mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "png": "image/png",
+		             "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "bmp": "image/bmp"]
+		let type = types[url.pathExtension.lowercased()] ?? "application/octet-stream"
+		let partial = range != nil
+		return Response(status: partial ? .partialContent : .ok, type: type, body: body,
+		                headers: [("Accept-Ranges", "bytes")] + (partial ? [("Content-Range", "bytes \(start)-\(start + body.count - 1)/\(size)")] : []))
+	}
+
 	/// Answers each request in turn, keeping the connection open when the browser asks to.
 	private final class Handler: ChannelInboundHandler {
 		typealias InboundIn = HTTPServerRequestPart
 		typealias OutboundOut = HTTPServerResponsePart
+		/// The largest body taken: a 8K program capture.
+		static let maxBody = 7680 * 4320 * 4
 		let viewer: WebViewer
 		var head: HTTPRequestHead?
+		var body = [UInt8]()
 
 		init(viewer: WebViewer) { self.viewer = viewer }
 
 		func channelRead(context: ChannelHandlerContext, data: NIOAny) {
 			switch unwrapInboundIn(data) {
-			case .head(let head): self.head = head
-			case .body: break
+			case .head(let head):
+				self.head = head
+				body.removeAll(keepingCapacity: false)
+			case .body(var buffer):
+				if body.count + buffer.readableBytes <= Self.maxBody { body += buffer.readBytes(length: buffer.readableBytes) ?? [] }
 			case .end:
 				guard let head else { return }
-				let (status, type, body) = head.method == .GET ? viewer.respond(to: head.uri) : (.methodNotAllowed, "text/plain", [])
-				var headers = HTTPHeaders([("Content-Type", type), ("Content-Length", "\(body.count)"), ("Cache-Control", "no-store")])
+				let response = viewer.respond(to: head, body: body)
+				body.removeAll(keepingCapacity: false)
+				var headers = HTTPHeaders([("Content-Type", response.type), ("Content-Length", "\(response.body.count)"), ("Cache-Control", "no-store")]
+					+ response.headers)
 				if !head.isKeepAlive { headers.add(name: "Connection", value: "close") }
-				context.write(wrapOutboundOut(.head(HTTPResponseHead(version: head.version, status: status, headers: headers))), promise: nil)
-				context.write(wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: body)))), promise: nil)
+				context.write(wrapOutboundOut(.head(HTTPResponseHead(version: head.version, status: response.status, headers: headers))), promise: nil)
+				context.write(wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: response.body)))), promise: nil)
 				let keepAlive = head.isKeepAlive
 				context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { _ in
 					if !keepAlive { context.close(promise: nil) }
@@ -159,7 +291,7 @@ extension SwitcherPicture {
 				[
 					"id": multiview.id,
 					"windows": multiview.windowRects(in: CGSize(width: 1, height: 1)).map { window, rect in
-						["window": window, "source": Int(multiview.windows[window]), "rect": [rect.minX, rect.minY, rect.width, rect.height]] as [String: Any]
+						["window": window, "source": Int(multiview.windows[window]), "rect": [rect.minX, rect.minY, rect.width, rect.height].map { Double($0) }] as [String: Any]
 					},
 				] as [String: Any]
 			},

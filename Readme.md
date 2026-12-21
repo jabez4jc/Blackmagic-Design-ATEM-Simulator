@@ -136,7 +136,12 @@ Several apps can be connected at once, as with a real switcher.
 ```sh
 swift run -c release AtemSimulatorHeadless "ATEM Mini Pro ISO"
 swift run -c release AtemSimulatorHeadless --list    # the models
+swift run -c release AtemSimulatorHeadless --input 3=talk.mp4 --input 4=logo.png
 ```
+
+`--input` shows a video (looping, muted) or image file on an input instead of its test picture. The simulator only serves the file; the browser page plays it, so any format the browser plays works (MP4 with H.264 everywhere).
+
+Without the app, an open browser page also does the drawing the simulator needs: **Capture Still** stores program as the page renders it, inputs' files included, and a chroma key's sample box takes its colour from the page's picture. Keep a page open while you use them: with none open, a capture is mid grey and sampling leaves the key colour as it is.
 
 It builds on Windows too, but doesn't work there yet: SwiftNIO's Windows UDP support closes the socket on a routine "try again" result ([apple/swift-nio#3708](https://github.com/apple/swift-nio/pull/3708)). It will once a SwiftNIO release fixes that.
 
@@ -202,7 +207,7 @@ Each model starts from the multiview settings in its recording, and replies use 
 
 While the simulator is on, it also serves its outputs to web browsers on TCP port 9910 (the switcher protocol is UDP 9910, so the two don't clash). Open `http://<IP address>:9910` on any device on the network, such as a tablet or a second computer used as a monitor; the simulator window shows the link. A menu picks the output (each multiview, program, preview or an aux) and the address remembers it (`#program`, `#aux2`, `#multiview1`), so a bookmark opens straight to it. The bar hides when the mouse rests; double-click or **Full screen** for a clean picture.
 
-The page draws the same picture as the multiview windows, with uploaded stills and clip frames (sent at up to 960 and 640 pixels wide). Inputs show their test pictures: a camera or video file chosen under **Inputs** only shows in the app. The page works in current Safari, Chrome, Edge and Firefox.
+The page draws the same picture as the multiview windows, with uploaded stills and clip frames (sent at up to 960 and 640 pixels wide) and the video files chosen under **Inputs**, which each browser plays for itself (muted and looping, so not frame for frame in step with the app). A camera on an input only shows in the app; the page shows that input's test picture. The page works in current Safari, Chrome, Edge and Firefox.
 
 ## Limitations
 

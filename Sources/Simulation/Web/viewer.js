@@ -17,6 +17,7 @@ async function poll() {
 		picture = await response.json();
 		connected = true;
 		updateViews();
+		answerRequests();
 	} catch {
 		connected = false;
 	}
@@ -48,6 +49,45 @@ const still = slot => image(`still/${slot}`, picture.stills[slot]);
 /// The frame numbers uploaded for `clip`, in order.
 const clipFrames = clip => Object.keys(picture.clips[clip] || {}).map(Number).sort((a, b) => a - b);
 const clipFrame = (clip, frame) => image(`clip/${clip}/${frame}`, (picture.clips[clip] || {})[frame]);
+
+// MARK: The simulator's requests
+
+/// Still captures and chroma samples the simulator asked for, answered once each (other open pages may answer first).
+const answered = new Set();
+function answerRequests() {
+	const requests = picture.requests || { captures: [], samples: [] };
+	for (const id of requests.captures) {
+		if (answered.has(`c${id}`)) continue;
+		answered.add(`c${id}`);
+		// Program at the model's frame size, as the app's still capture renders it.
+		const [w, h] = picture.frameSize, c = document.createElement("canvas");
+		c.width = w; c.height = h;
+		const ctx = c.getContext("2d");
+		rendering(w, h, () => paintProgram(ctx, w, h, 10010));
+		const rgba = ctx.getImageData(0, 0, w, h).data;
+		fetch(`capture/${id}`, { method: "POST", body: rgba }).catch(() => {});
+	}
+	for (const { id, fill, box } of requests.samples) {
+		if (answered.has(`s${id}`)) continue;
+		answered.add(`s${id}`);
+		fetch(`sample/${id}`, { method: "POST", body: JSON.stringify(averageColour(fill, box)) }).catch(() => {});
+	}
+}
+
+/// The average colour (RGB, 0 … 1) of `source` under a chroma key's sample box.
+function averageColour(source, box) {
+	const data = rendering(640, 360, () => raster(source, 0)), area = placeSample(box, { x: 0, y: 0, w: 640, h: 360 });
+	const x0 = Math.max(0, Math.floor(area.x)), y0 = Math.max(0, Math.floor(area.y));
+	const x1 = Math.min(640, Math.ceil(area.x + area.w)), y1 = Math.min(360, Math.ceil(area.y + area.h));
+	const sum = [0, 0, 0];
+	let count = 0;
+	for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+		const at = (y * 640 + x) * 4;
+		sum[0] += data.data[at]; sum[1] += data.data[at + 1]; sum[2] += data.data[at + 2];
+		count++;
+	}
+	return sum.map(value => count ? value / count / 255 : 0);
+}
 
 // MARK: Views
 
@@ -127,10 +167,17 @@ function frame() {
 
 // MARK: Layers
 
-/// Offscreen canvases the size of the screen (at least 640 × 360, for rasters), reused across frames.
+/// Offscreen canvases the size of what's being drawn (at least 640 × 360, for rasters), reused across frames.
 const pool = [];
+let drawing = null;
+/// Runs `paint` with layers sized for a `w` × `h` picture instead of the screen.
+function rendering(w, h, paint) {
+	const before = drawing;
+	drawing = { w, h };
+	try { return paint(); } finally { drawing = before; }
+}
 function borrow() {
-	const w = Math.max(canvas.width, 640), h = Math.max(canvas.height, 360);
+	const w = Math.max(drawing ? drawing.w : canvas.width, 640), h = Math.max(drawing ? drawing.h : canvas.height, 360);
 	const c = pool.pop() || document.createElement("canvas");
 	if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
 	const l = c.getContext("2d");
@@ -279,6 +326,10 @@ function draw(source, rect, ctx, depth = 0) {
 		return ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 	}
 	if (source >= 3010 && source <= 3049 && source % 10 <= 1) return mediaPlayer(Math.floor((source - 3010) / 10), source % 10 === 1, rect, ctx);
+	if (source >= 1 && source <= 999) {
+		const feed = inputFeed(source);
+		if (feed) return cover(feed, rect, ctx);
+	}
 	if ((source >= 1 && source <= 999) || (source >= 1301 && source <= 1399)) return testPicture(source, rect, ctx);
 	panel(sourceName(source), rect, ctx);
 }
@@ -466,6 +517,43 @@ function drawStill(slot, rect, ctx, background) {
 	const image = still(slot);
 	if (background) { ctx.fillStyle = "#000"; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
 	if (image) fit(image, rect, ctx);
+}
+
+/// The video or image file given to `input`, playing (muted and looping), once it can be drawn.
+const feeds = new Map();
+function inputFeed(input) {
+	const file = picture.inputs && picture.inputs[input];
+	let feed = feeds.get(input);
+	if (feed && (!file || feed.version !== file.version)) {
+		if (feed.element.pause) { feed.element.pause(); feed.element.removeAttribute("src"); feed.element.load(); }
+		feeds.delete(input);
+		feed = null;
+	}
+	if (!file) return null;
+	if (!feed) {
+		const url = `input/${input}?v=${file.version}`;
+		let element;
+		if (file.kind === "image") {
+			element = new Image();
+			element.src = url;
+		} else {
+			element = document.createElement("video");
+			Object.assign(element, { muted: true, loop: true, playsInline: true, autoplay: true, src: url });
+			element.play().catch(() => {});
+		}
+		feed = { version: file.version, element };
+		feeds.set(input, feed);
+	}
+	const e = feed.element;
+	const ready = e instanceof HTMLVideoElement ? e.readyState >= 2 && e.videoWidth > 0 : e.complete && e.naturalWidth > 0;
+	return ready ? e : null;
+}
+
+/// Fills `rect` with an image or video, cropping what doesn't fit, as the app shows an input's camera or file.
+function cover(element, rect, ctx) {
+	const w = element.videoWidth || element.naturalWidth, h = element.videoHeight || element.naturalHeight;
+	const scale = Math.max(rect.w / w, rect.h / h), dw = w * scale, dh = h * scale;
+	withClip(ctx, rectPath(rect), "nonzero", c => c.drawImage(element, rect.x + rect.w / 2 - dw / 2, rect.y + rect.h / 2 - dh / 2, dw, dh));
 }
 
 function fit(image, rect, ctx) {

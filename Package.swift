@@ -31,7 +31,8 @@ let package = Package(
 			linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", packageDirectory + "/Sources/AtemSimulator/Info.plist"])]
 		),
 		// A plain executable rather than a test target: `swift test` needs Xcode's test frameworks, `swift run SimulatorCheck` doesn't.
-		.executableTarget(name: "SimulatorCheck", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")]),
+		.executableTarget(name: "SimulatorCheck", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem"),
+		                                                     .product(name: "NIOHTTP1", package: "swift-nio")]),
 	]
 )
 
