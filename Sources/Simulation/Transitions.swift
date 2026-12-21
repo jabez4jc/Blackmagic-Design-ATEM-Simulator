@@ -190,20 +190,24 @@ final class Transitions {
 		position(me, inTransition: false, remaining: rate(me), position: 0)
 	}
 
-	/// A stinger plays its media player's clip from the start (TStP: mix effect, media player, 1 being the first), and
-	/// cues it back to the start when it ends. RCPS: player, playing, loop, at beginning, clip frame (UInt16).
-	/// ponytail: the clip starts with the transition; preroll isn't taken off the front.
+	/// A stinger plays its media player's clip from its preroll frame, which trims the clip's start (TStP: mix effect,
+	/// media player, 1 being the first, …, preroll frames at 10), and cues it back to the start when it ends. RCPS: player,
+	/// playing, loop, at beginning, clip frame (UInt16).
 	private func stinger(_ me: UInt8, play: Bool) {
 		let index = UInt64(me)
 		guard let styles = state["TrSS", index], styles.count >= 4, styles[play ? 3 : 1] == 4,
 			  let settings = state["TStP", index], settings.count >= 2, settings[1] >= 1 else { return }
 		let player = UInt64(settings[1] - 1)
 		guard state["MPCE", player].map({ $0.count >= 2 && $0[1] == 2 }) ?? false, let status = state["RCPS", player], status.count >= 6 else { return }
+		// A preroll past the clip's end starts on its last frame (MPCS: clip, used, name, frame count at 66).
+		let clip = state["MPCE", player].flatMap { $0.count >= 4 ? UInt64($0[3]) : nil }.flatMap { state["MPCS", $0] }
+		let last = clip.flatMap { $0.count >= 68 && $0[1] != 0 ? Int($0.integer(at: Slot(66, 2))) - 1 : nil } ?? .max
+		let start = play && settings.count >= 12 ? min(Int(settings.integer(at: Slot(10, 2))), max(0, last)) : 0
 		send("RCPS", state.update("RCPS", index: [player], length: status.count) {
 			$0[1] = play ? 1 : 0
 			$0[2] = 0
-			$0[3] = 1
-			$0.write(0, at: Slot(4, 2))
+			$0[3] = start == 0 ? 1 : 0
+			$0.write(UInt64(start), at: Slot(4, 2))
 		})
 	}
 

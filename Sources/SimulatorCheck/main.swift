@@ -563,13 +563,16 @@ watcher.wait(5, "media player 1 never looped the clip") {
 	watcher.messages("RCPS").filter { $0[0] == 0 && $0[1] == 1 }.map { $0[5] }.drop { $0 != 2 }.contains(0)
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
-// A stinger from media player 1 (CTSt: mask 0x41, mix effect, media player 1, clip duration 3 at 14) plays its clip
-// from the start, and the player is cued back to the start when the transition ends.
-watcher.send(Watcher.CTSt.self, [0, 0x41, 0, 1] + [UInt8](repeating: 0, count: 10) + [0, 3, 0, 0, 0, 0])
+// A stinger from media player 1 (CTSt: mask 0x61, mix effect, media player 1, preroll 1 at 12, clip duration 3 at 14)
+// plays its clip from frame 2, as the preroll trims its start, and the player is cued back to the start when the
+// transition ends.
+watcher.send(Watcher.CTSt.self, [0, 0x61, 0, 1] + [UInt8](repeating: 0, count: 8) + [0, 1, 0, 3, 0, 0, 0, 0])
 watcher.send(Watcher.CTTp.self, [1, 0, 4, 0])
 let stingerFrom = watcher.messages("RCPS").count
 watcher.send(Watcher.DAut.self, [0, 0, 0, 0])
-watcher.wait(5, "the stinger never played media player 1") { watcher.messages("RCPS").dropFirst(stingerFrom).contains { $0[0] == 0 && $0[1] == 1 } }
+watcher.wait(5, "the stinger never played media player 1 from its preroll") {
+	watcher.messages("RCPS").dropFirst(stingerFrom).first { $0[0] == 0 && $0[1] == 1 }.map { $0[3] == 0 && $0[5] == 1 } ?? false
+}
 watcher.wait(5, "media player 1 wasn't cued back after the stinger") {
 	watcher.latest("TrPs").map { $0[1] == 0 } ?? false && watcher.messages("RCPS").last { $0[0] == 0 }.map { $0[1] == 0 && $0[3] == 1 && $0[5] == 0 } ?? false
 }
@@ -644,5 +647,5 @@ watcher.wait(5, "the picture never had the sampled chroma key") {
 		&& chroma.apply(red: 0.8, green: 0.6, blue: 0.5).alpha > 0.99 && chroma.apply(red: 0.5, green: 0.5, blue: 0.5).alpha > 0.99
 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
 exit(0)
