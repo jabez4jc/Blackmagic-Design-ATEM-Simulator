@@ -26,3 +26,4 @@ Local changes:
 
 Drop this folder and go back to the upstream package once a release includes equivalent fixes.
 - **Windows.** `Switcher.swift` and `Controller.swift` set `SO_REUSEADDR` with SwiftNIO's portable `ChannelOptions.socketOption(.so_reuseaddr)`; the `SOL_SOCKET` and `SO_REUSEADDR` constants don't exist on Windows.
+- **Channel errors.** `HandlerWithTimer` prints errors that reach it (`channel error: …`) before passing them on; NIO otherwise closes the channel without saying why.

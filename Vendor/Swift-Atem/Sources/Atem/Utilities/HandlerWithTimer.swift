@@ -23,6 +23,11 @@ class HandlerWithTimer: ChannelInboundHandler {
 	}
 	
 	func channelRead(context: ChannelHandlerContext, data: NIOAny) {}
+
+	func errorCaught(context: ChannelHandlerContext, error: Error) {
+		print("channel error:", error)
+		context.fireErrorCaught(error)
+	}
 	
 	func channelInactive(context: ChannelHandlerContext) {
 		nextKeepAliveTask?.cancel()

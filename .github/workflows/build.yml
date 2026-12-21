@@ -11,15 +11,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift build
-      - run: swift run SimulatorCheck
+      # Release, as the app ships: a debug build is slow enough on CI runners for the check's controller to time out.
+      - run: swift run -c release -Xswiftc -enable-testing SimulatorCheck
 
   linux:
     runs-on: ubuntu-latest
     container: swift:6.2
     steps:
       - uses: actions/checkout@v4
+      # VISCA ping runs the system ping, which the Swift image leaves out.
+      - run: apt-get update -q && apt-get install -yq iputils-ping
       - run: swift build
-      - run: swift run SimulatorCheck
+      # Release, as the app ships: a debug build is slow enough on CI runners for the check's controller to time out.
+      - run: swift run -c release -Xswiftc -enable-testing SimulatorCheck
 
   windows:
     runs-on: windows-latest
@@ -30,7 +34,8 @@ jobs:
           branch: swift-6.2-release
           tag: 6.2-RELEASE
       - run: swift build
-      - run: swift run SimulatorCheck
+      # Release, as the app ships: a debug build is slow enough on CI runners for the check's controller to time out.
+      - run: swift run -c release -Xswiftc -enable-testing SimulatorCheck
       - name: Package
         shell: pwsh
         run: |

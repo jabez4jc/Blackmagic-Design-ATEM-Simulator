@@ -50,15 +50,23 @@ func simulateVisca(_ controllers: SwitcherConnections, state: SwitcherState, onC
 		guard address.first.map({ $0.isLetter || $0.isNumber }) ?? false,
 		      address.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }) else { return reply(2) }
 		DispatchQueue.global().async {
+			// One ping, waiting up to 2 seconds. The exit status that means "no answer" differs by platform.
+			#if os(Windows)
+			let (path, arguments, noAnswer) = ("C:\\Windows\\System32\\PING.EXE", ["-n", "1", "-w", "2000", address], Int32(1))
+			#elseif os(Linux)
+			let (path, arguments, noAnswer) = ("/bin/ping", ["-c", "1", "-W", "2", address], Int32(1))
+			#else
+			// macOS ping exits 2 when not answered, and 68 or 1 for an address it can't use.
+			let (path, arguments, noAnswer) = ("/sbin/ping", ["-c", "1", "-t", "2", address], Int32(2))
+			#endif
 			let ping = Process()
-			ping.executableURL = URL(fileURLWithPath: "/sbin/ping")
-			ping.arguments = ["-c", "1", "-t", "2", address]
+			ping.executableURL = URL(fileURLWithPath: path)
+			ping.arguments = arguments
 			ping.standardOutput = FileHandle.nullDevice
 			ping.standardError = FileHandle.nullDevice
 			guard (try? ping.run()) != nil else { return reply(2) }
 			ping.waitUntilExit()
-			// ping exits 0 when answered, 2 when not, and 68 or 1 for an address it can't use.
-			reply(ping.terminationStatus == 0 ? 0 : ping.terminationStatus == 2 ? 1 : 2)
+			reply(ping.terminationStatus == 0 ? 0 : ping.terminationStatus == noAnswer ? 1 : 2)
 		}
 	}
 }
