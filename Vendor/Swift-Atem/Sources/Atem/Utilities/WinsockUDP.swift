@@ -23,7 +23,7 @@ public struct WinsockError: Error, CustomStringConvertible {
 }
 
 /// A blocking UDP socket with a thread that reads it, handing datagrams to `eventLoop`. See ``UDPEndpoint``.
-final class WinsockUDP {
+final class WinsockUDP: @unchecked Sendable {  // `closing` is only used on the event loop
 	private let socket: SOCKET
 	private let eventLoop: EventLoop
 	/// Set on the event loop by `close()`, so the read thread's error on a closed socket isn't reported as one.
@@ -43,6 +43,13 @@ final class WinsockUDP {
 		var off: DWORD = 0, returned: DWORD = 0
 		let SIO_UDP_CONNRESET = DWORD(0x9800_000C)
 		_ = WSAIoctl(socket, SIO_UDP_CONNRESET, &off, DWORD(MemoryLayout<DWORD>.size), nil, 0, &returned, nil, nil)
+
+		// A switcher sends a new controller its whole state at once (~140 datagrams for a large model), and retries
+		// all of it every 30 ms until acknowledged: Windows' default 64 KB receive buffer drops most of that.
+		var bufferSize: Int32 = 8 << 20
+		_ = withUnsafePointer(to: &bufferSize) {
+			$0.withMemoryRebound(to: CChar.self, capacity: 4) { setsockopt(socket, SOL_SOCKET, SO_RCVBUF, $0, 4) }
+		}
 
 		var address = sockaddr_in()
 		address.sin_family = ADDRESS_FAMILY(AF_INET)
