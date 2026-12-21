@@ -17,8 +17,9 @@ final class WinsockHTTPServer {
 
 	init(port: UInt16, respond: @escaping (HTTPRequestHead, [UInt8]) -> WebViewer.Response) throws {
 		try WinsockError.startUp()
-		listener = WinSDK.socket(AF_INET, SOCK_STREAM, CInt(IPPROTO_TCP.rawValue))
+		let listener = WinSDK.socket(AF_INET, SOCK_STREAM, CInt(IPPROTO_TCP.rawValue))
 		if listener == INVALID_SOCKET { throw WinsockError("socket") }
+		self.listener = listener
 		var address = sockaddr_in()
 		address.sin_family = ADDRESS_FAMILY(AF_INET)
 		address.sin_port = port.bigEndian
@@ -30,7 +31,6 @@ final class WinsockHTTPServer {
 			closesocket(listener)
 			throw error
 		}
-		let listener = listener
 		let thread = Thread { [weak self] in
 			while true {
 				let client = accept(listener, nil, nil)

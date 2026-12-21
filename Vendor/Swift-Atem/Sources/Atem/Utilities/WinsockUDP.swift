@@ -34,8 +34,9 @@ final class WinsockUDP {
 	///   - closed: called on `eventLoop` once the socket is closed, with an error if reading it failed.
 	init(port: UInt16, eventLoop: EventLoop, received: @escaping ([UInt8], SocketAddress) -> Void, closed: @escaping (Error?) -> Void) throws {
 		try WinsockError.startUp()
-		socket = WinSDK.socket(AF_INET, SOCK_DGRAM, CInt(IPPROTO_UDP.rawValue))
+		let socket = WinSDK.socket(AF_INET, SOCK_DGRAM, CInt(IPPROTO_UDP.rawValue))
 		if socket == INVALID_SOCKET { throw WinsockError("socket") }
+		self.socket = socket
 		self.eventLoop = eventLoop
 
 		// Without this, a datagram to a port nobody listens on (a controller that went away) makes the next read fail.
@@ -55,7 +56,6 @@ final class WinsockUDP {
 			throw error
 		}
 
-		let socket = socket
 		let thread = Thread { [eventLoop] in
 			var buffer = [UInt8](repeating: 0, count: 65536)
 			while true {
