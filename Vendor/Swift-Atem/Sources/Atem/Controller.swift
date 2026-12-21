@@ -27,9 +27,8 @@ class ControllerHandler: HandlerWithTimer {
 		self.messageHandler = messageHandler
 	}
 	
-	final override func channelRead(context: ChannelHandlerContext, data: NIOAny) {
-		var envelope = unwrapInboundIn(data)
-		let packet = Packet(bytes: envelope.data.readBytes(length: envelope.data.readableBytes)!)
+	final override func received(_ bytes: [UInt8], from address: SocketAddress) {
+		let packet = Packet(bytes: bytes)
 
 		do {
 			if let connectionState = connectionState, packet.connectionUID == connectionState.id {
@@ -50,13 +49,15 @@ class ControllerHandler: HandlerWithTimer {
 		}
 	}
 
-	final override func channelInactive(context: ChannelHandlerContext) {
-		super.channelInactive(context: context)
+	final override func stop() {
+		super.stop()
 		whenDisconnected?()
 		print("lost connection due to channel inactive")
 	}
 	
-	final override func executeTimerTask(context: ChannelHandlerContext) {
+	final override func writeFailed(_ error: Error) { whenError(error) }
+
+	final override func executeTimerTask(_ output: Datagrams) {
 		if let state = connectionState {
 			let packets = state.assembleOutgoingPackets()
 			if let oldestPacketCreationTime = packets.first?.creation {
@@ -68,27 +69,18 @@ class ControllerHandler: HandlerWithTimer {
 					print("lost connection due to too many unacknowbedged packets")
 				} else {
 					for packet in packets {
-						let data = encode(bytes: packet.bytes, for: address, in: context)
-						context.write(data).whenFailure { [weak self] error in
-							self?.whenError(error)
-						}
+						output.send(packet.bytes, address)
 					}
 				}
 			}
 		} else if awaitingConnectionResponse {
 			let 📦 = SerialPacket.connectToCore(uid: initiationID, type: .connect)
-			let data = encode(bytes: 📦.bytes, for: address, in: context)
-			context.write(data).whenFailure { [weak self] error in
-				self?.whenError(error)
-			}
+			output.send(📦.bytes, address)
 		} else {
 			let 📦 = SerialPacket(connectionUID: initiationID, acknowledgement: 0)
-			let data = encode(bytes: 📦.bytes, for: address, in: context)
-			context.write(data).whenFailure { [weak self] error in
-				self?.whenError(error)
-			}
+			output.send(📦.bytes, address)
 		}
-		context.flush()
+		output.flush()
 	}
 
 	func resetState() {
@@ -109,8 +101,8 @@ public class Controller {
 	let eventLoop: EventLoopGroup
 	let handler: ControllerHandler
 
-	/// The underlying [NIO](https://github.com/apple/swift-nio) [Datagram](https://apple.github.io/swift-nio/docs/current/NIO/Classes/DatagramBootstrap.html) [Channel](https://apple.github.io/swift-nio/docs/current/NIO/Protocols/Channel.html)
-	public var channel: EventLoopFuture<Channel>?
+	/// The UDP socket, replaced when it closes.
+	var endpoint: UDPEndpoint?
 
 	/// Start a new Controller that connects to an ATEM Switcher specified by its IP address.
 	///
@@ -143,17 +135,11 @@ public class Controller {
 	public var switcherAddress: SocketAddress { handler.address }
 
 	func connect() {
-		let channel = DatagramBootstrap(group: eventLoop)
-			.channelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-			.channelInitializer {
-				$0.pipeline.addHandler(self.handler)
-			}
-			.bind(to: try! SocketAddress(ipAddress: "0.0.0.0", port: 0))
+		let endpoint = UDPEndpoint(port: 0, eventLoop: eventLoop.next(), handler: handler)
+		self.endpoint = endpoint
 
-		self.channel = channel
-
-		channel.whenSuccess {[weak self] channel in
-			channel.closeFuture.whenComplete {[weak self] close in
+		endpoint.started.whenSuccess {[weak self] in
+			endpoint.closed.whenComplete {[weak self] close in
 				if let controller = self {
 					if case .failure(let error) = close {
 						controller.handler.whenError(error)
@@ -200,8 +186,8 @@ public class Controller {
 	///
 	/// - Parameter message: the message that will be sent to the switcher
 	public func send(message: SerializableMessage) {
-		if let channel = channel {
-			channel.eventLoop.execute {
+		if let endpoint {
+			endpoint.eventLoop.execute {
 				self.handler.send(message)
 			}
 		} else {
@@ -288,9 +274,7 @@ public class Controller {
 	deinit {
 		print("🛑 Shutting down connection", switcherAddress)
 		handler.active = false
-		channel?.whenSuccess({ (channel) in
-			_ = channel.close()
-		})
+		endpoint?.shutDown()
 	}
 }
 

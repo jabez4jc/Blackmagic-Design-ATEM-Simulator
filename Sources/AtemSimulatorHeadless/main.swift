@@ -49,7 +49,7 @@ let switcher = Switcher(initialState: model.initialState) {
 	})
 }
 do {
-	_ = try switcher.channel.wait()
+	try switcher.started.wait()
 } catch {
 	print("Couldn't start on UDP port 9910: \(error). Is another simulator or switcher app using it?")
 	exit(1)
@@ -72,5 +72,5 @@ do {
 	print("No browser view: couldn't listen on TCP port \(WebViewer.port): \(error)")
 }
 print("Press Ctrl-C to stop.")
-try switcher.channel.wait().closeFuture.wait()
+try switcher.closed.wait()
 withExtendedLifetime(advertisement) {}

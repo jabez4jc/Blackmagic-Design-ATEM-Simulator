@@ -394,7 +394,7 @@ final class SimulatorModel: ObservableObject {
 			} catch {
 				self.error = "\(error)" // the simulator still works by IP address
 			}
-			switcher.channel.whenFailure { error in
+			switcher.started.whenFailure { error in
 				Task { @MainActor in
 					self.error = "\(error)"
 					self.switcher = nil
@@ -406,7 +406,7 @@ final class SimulatorModel: ObservableObject {
 			}
 		} else {
 			// Wait until the socket is closed, so that a restart can bind UDP 9910 again.
-			try? switcher?.channel.wait().close().wait()
+			try? switcher?.close().wait()
 			web?.stop()
 			web = nil
 			switcher = nil

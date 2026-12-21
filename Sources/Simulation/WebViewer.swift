@@ -29,7 +29,11 @@ public final class WebViewer {
 	private var nextRequest = 0
 	private var captures = [Int: (Data?) -> Void]()
 	private var samples = [Int: (fill: UInt16, box: SwitcherPicture.Sample, done: ((red: Double, green: Double, blue: Double)?) -> Void)]()
+	#if os(Windows)
+	private var server: WinsockHTTPServer?
+	#else
 	private var channel: Channel?
+	#endif
 
 	struct Image { var version: Int, bytes: [UInt8] }
 	struct Response {
@@ -40,17 +44,33 @@ public final class WebViewer {
 
 	/// Starts serving on every network interface.
 	public func start() throws {
+		#if os(Windows)
+		// SwiftNIO's Windows sockets fail on "would block" (apple/swift-nio#3708), so there it's a server of our own.
+		server = try WinsockHTTPServer(port: UInt16(Self.port)) { [unowned self] in respond(to: $0, body: $1) }
+		#else
 		let bootstrap = ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
 			.serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
 			.childChannelInitializer { channel in
 				channel.pipeline.configureHTTPServerPipeline().flatMap { channel.pipeline.addHandler(Handler(viewer: self)) }
 			}
 		channel = try bootstrap.bind(host: "0.0.0.0", port: Self.port).wait()
+		#endif
 	}
 
 	public func stop() {
+		#if os(Windows)
+		server?.stop()
+		server = nil
+		#else
 		try? channel?.close().wait()
 		channel = nil
+		#endif
+	}
+
+	/// The headers to send with `response`.
+	static func headers(for response: Response, keepAlive: Bool) -> [(String, String)] {
+		[("Content-Type", response.type), ("Content-Length", "\(response.body.count)"), ("Cache-Control", "no-store")]
+			+ response.headers + (keepAlive ? [] : [("Connection", "close")])
 	}
 
 	/// What the switcher shows now; call with every picture the simulator makes.
@@ -262,9 +282,7 @@ public final class WebViewer {
 				guard let head else { return }
 				let response = viewer.respond(to: head, body: body)
 				body.removeAll(keepingCapacity: false)
-				var headers = HTTPHeaders([("Content-Type", response.type), ("Content-Length", "\(response.body.count)"), ("Cache-Control", "no-store")]
-					+ response.headers)
-				if !head.isKeepAlive { headers.add(name: "Connection", value: "close") }
+				let headers = HTTPHeaders(WebViewer.headers(for: response, keepAlive: head.isKeepAlive))
 				context.write(wrapOutboundOut(.head(HTTPResponseHead(version: head.version, status: response.status, headers: headers))), promise: nil)
 				context.write(wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: response.body)))), promise: nil)
 				let keepAlive = head.isKeepAlive

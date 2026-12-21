@@ -32,9 +32,8 @@ class SwitcherHandler: HandlerWithTimer {
 		self.initialState = initialState
 	}
 		
-	final override func channelRead(context: ChannelHandlerContext, data: NIOAny) {
-		var envelope = unwrapInboundIn(data)
-		let packet = Packet(bytes: envelope.data.readBytes(length: envelope.data.readableBytes)!)
+	final override func received(_ bytes: [UInt8], from address: SocketAddress) {
+		let packet = Packet(bytes: bytes)
 		
 		if packet.isConnect {
 			let newId: UInt16
@@ -46,17 +45,16 @@ class SwitcherHandler: HandlerWithTimer {
 				connectionIdUpgrades[UInt16(from: packet.connectionUID)] = newId | 0b1000_0000_0000_0000
 			}
 			let initiationPacket = SerialPacket.connectToController(oldUid: packet.connectionUID, newUid: newId.bytes, type: .connect)
-			let data = encode(bytes: initiationPacket.bytes, for: envelope.remoteAddress, in: context)
-			context.write(data, promise: nil)
-			context.flush()
+			output?.send(initiationPacket.bytes, address)
+			output?.flush()
 		} else if let newId = connectionIdUpgrades[UInt16(from: packet.connectionUID)] {
 			let newConnection = ConnectionState(id: newId.bytes[0...])
-			print("new client \(UInt16(from: newConnection.id)) from \(envelope.remoteAddress)")
+			print("new client \(UInt16(from: newConnection.id)) from \(address)")
 			for message in currentState?() ?? initialState {
 				newConnection.send(message: message)
 			}
 			clients[newId] = Switcher.Client(
-				address: envelope.remoteAddress,
+				address: address,
 				state: newConnection
 			)
 			connectionIdUpgrades.removeValue(forKey: UInt16(from: packet.connectionUID))
@@ -76,23 +74,20 @@ class SwitcherHandler: HandlerWithTimer {
 		}
 	}
 	
-	final override func executeTimerTask(context: ChannelHandlerContext) {
+	final override func executeTimerTask(_ output: Datagrams) {
 		var notRespondingClients = [UInt16]()
 		for (id, client) in clients {
 			let packets = client.state.assembleOutgoingPackets()
 			// Large switchers (e.g. Constellation) send ~80 packets of initial state before the first acknowledgement.
 			if packets.count < 500 {
 				for packet in packets {
-					let data = encode(bytes: packet.bytes, for: client.address, in: context)
-					context.write(data).whenFailure{ error in
-						print(error)
-					}
+					output.send(packet.bytes, client.address)
 				}
 			} else {
 				notRespondingClients.append(id)
 			}
 		}
-		context.flush()
+		output.flush()
 		for key in notRespondingClients {
 			clients.removeValue(forKey: key)
 			print("client", key, "disconnected")
@@ -103,10 +98,11 @@ class SwitcherHandler: HandlerWithTimer {
 
 /// A software based switcher that sends messages to ATEM Control Panels.
 public class Switcher {
-	let eventLoop: EventLoopGroup
-	
-	/// The underlying [NIO](https://github.com/apple/swift-nio) [Datagram](https://apple.github.io/swift-nio/docs/current/NIO/Classes/DatagramBootstrap.html) [Channel](https://apple.github.io/swift-nio/docs/current/NIO/Protocols/Channel.html)
-	public let channel: EventLoopFuture<Channel>
+	let endpoint: UDPEndpoint
+	/// Succeeds once the switcher listens on UDP port 9910; fails if it can't.
+	public var started: EventLoopFuture<Void> { endpoint.started }
+	/// Completes when the switcher stops listening.
+	public var closed: EventLoopFuture<Void> { endpoint.closed }
 	let messageHandler = ContextualMessageHandler()
 	let handler: SwitcherHandler
 
@@ -119,18 +115,15 @@ public class Switcher {
 	///   - initialState: Message payloads sent to each controller when it connects, describing the switcher (model, topology, current state). Defaults to an ATEM 1 M/E Production Studio 4K.
 	///   - setup: A function to setup the behaviour of the switcher.
 	public init(eventLoopGroup: EventLoopGroup = sharedEventLoopGroup, initialState: [[UInt8]] = initialMessages, setup: (SwitcherConnections)->Void = {_ in}) {
-		eventLoop = eventLoopGroup
-
 		let handler = SwitcherHandler(handler: messageHandler, initialState: initialState)
 		self.handler = handler
 		setup(handler)
-		channel = DatagramBootstrap(group: eventLoop)
-			.channelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-			.channelInitializer { channel in
-				channel.pipeline.addHandler(handler)
-			}
-			.bind(to: try! SocketAddress(ipAddress: "0.0.0.0", port: 9910))
+		endpoint = UDPEndpoint(port: 9910, eventLoop: eventLoopGroup.next(), handler: handler)
 	}
+
+	/// Stops listening; the future completes once the port is free.
+	@discardableResult
+	public func close() -> EventLoopFuture<Void> { endpoint.shutDown() }
 
 	/// All the controllers that are connected to this switcher
 	public var clients: Dictionary<UInt16,Switcher.Client>.Values {
@@ -141,7 +134,7 @@ public class Switcher {
 	///
 	/// - Parameter message: the message that will be sent
 	public func send(message: SerializableMessage) {
-		channel.eventLoop.execute {
+		endpoint.eventLoop.execute {
 			self.handler.send(message)
 		}
 	}

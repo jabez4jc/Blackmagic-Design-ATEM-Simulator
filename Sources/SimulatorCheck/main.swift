@@ -9,6 +9,9 @@
 import Foundation
 import Atem
 import NIOHTTP1
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import Simulation
 
 func check(_ condition: Bool, _ message: String) {
@@ -50,7 +53,7 @@ let switcher = Switcher(initialState: model.initialState) {
 	                 onStill: { still = $0; received.signal() }, onPicture: { picture in pictureLock.withLock { latestPicture = picture } },
 	                 sampleColour: { _, _, done in done(0, 1, 0) })  // the screen under the sample box is pure green
 }
-_ = try switcher.channel.wait()
+try switcher.started.wait()
 
 let controller = try Controller(forSwitcherAt: "127.0.0.1") { switcher in
 	switcher.when { (_: Config.ProtocolVersion) in connected.signal() }
@@ -703,5 +706,26 @@ check(request(.POST, "/sample/\(sampleID!)", body: Array("[0.25, 0.5, 0.75]".utf
 check(request(.POST, "/capture/\(captureID!)", body: [UInt8](repeating: 7, count: frameWidth * frameHeight * 4)).status == .notFound,
       "a capture was answered twice")
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture, stills and input files and takes captures and samples from a page, and new controllers get the current state")
+// And over a real socket: two requests on one kept-alive connection, then a POST body.
+try web.start()
+func fetch(_ path: String, method: String = "GET", body: Data? = nil) -> (status: Int, body: Data)? {
+	var request = URLRequest(url: URL(string: "http://127.0.0.1:\(WebViewer.port)\(path)")!)
+	request.httpMethod = method
+	request.httpBody = body
+	let done = DispatchSemaphore(value: 0)
+	var result: (Int, Data)?
+	URLSession.shared.dataTask(with: request) { data, response, _ in
+		if let status = (response as? HTTPURLResponse)?.statusCode { result = (status, data ?? Data()) }
+		done.signal()
+	}.resume()
+	wait(done, 10, "the browser viewer didn't answer \(method) \(path)")
+	return result
+}
+let servedPicture = fetch("/picture"), servedScript = fetch("/viewer.js")
+check(servedPicture?.status == 200 && (try? JSONSerialization.jsonObject(with: servedPicture!.body)) != nil, "the browser viewer doesn't serve the picture over TCP")
+check(servedScript?.status == 200 && servedScript!.body.count > 1000, "the browser viewer doesn't serve its script over TCP")
+check(fetch("/sample/999999", method: "POST", body: Data("[0, 0, 0]".utf8))?.status == 404, "a POST over TCP wasn't answered")
+web.stop()
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture, stills and input files and takes captures and samples from a page (also over TCP), and new controllers get the current state")
 exit(0)
