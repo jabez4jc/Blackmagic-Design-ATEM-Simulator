@@ -92,7 +92,7 @@ final class SwitcherState {
 		"AiVM": [0: []], "ClrM": [0: []], "DTOE": [0: []], "SSCs": [0: []], "SSDC": [0: []], "SLow": [0: []], "SPtM": [0: []],
 		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(2, 2)]], "auSS": [0: [Slot(2, 2)]],
 		"V3sl": [0: []], "SPZS": [0: []], "vsDp": [0: [Slot(0, 4)]], "vscp": [0: []],
-		"CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
+		"CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FI2P": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
 		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]], "RILo": [0: [Slot(0, 4)]], "RIMs": [0: [Slot(0, 4)]], "RSDs": [0: []],
@@ -287,6 +287,10 @@ extension SettingCommand {
 		// CCcs: mask, -, -, -, periodic flush interval (UInt32) → CCst: the interval.
 		SettingCommand("CCcs", state: "CCst", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
 		               fields: [Field(bit: 1, set: Slot(4, 4), state: Slot(0, 4))]),
+		// A Fairlight analog input's mic pad. CF2P: mask, -, input (UInt16), pad on → FI2P: input (UInt16), -, -, pad
+		// (Int32, dB × 100), pad on. From BMDSwitcherAPI's CBMDSwitcherFairlightAnalogAudioInput.
+		SettingCommand("CF2P", state: "FI2P", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 2, state: 0, size: 2)],
+		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(8, 1))]),
 		// Fairlight analog inputs. CFEP: mask, -, input (UInt16), input level, mic power → FIEP: input (UInt16), input
 		// level, mic power.
 		SettingCommand("CFEP", state: "FIEP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 2, state: 0, size: 2)],

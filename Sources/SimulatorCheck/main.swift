@@ -130,6 +130,11 @@ let downloadSeconds = Date().timeIntervalSince(started)
 check(downloadSeconds < 20, "still download took \(Int(downloadSeconds)) s")
 let clipFrame = downloadFrame(store: 1, slot: 0)
 check(Media.decodeRunLength(yuvData: clipFrame).count == rgba.count, "clip placeholder decodes to \(Media.decodeRunLength(yuvData: clipFrame).count) bytes")
+// A download cancelled straight away (FTAD: transfer ID) never finishes: the chunks it acknowledges get no more.
+download = Data()
+downloader.send(message: Raw<Titles.FTSU>([0x13, 0x37, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0]))
+downloader.send(message: Raw<Titles.FTAD>([0x13, 0x37, 0, 0]))
+check(downloaded.wait(timeout: .now() + 3) == .timedOut && download.count < still3.count, "a cancelled download still finished (\(download.count) bytes)")
 
 // MARK: Multiview
 guard let window = recordedWindow, let layout = recordedLayout, let overlay = recordedOverlay else {
@@ -392,6 +397,9 @@ watcher.send(Watcher.AROC.self, [1, 0, 0, 0, 0x07, 0xd1, 0, 0, 0x03, 0xe9, 0, 0]
 watcher.wait(5, "audio output 2001 was never routed to source 0x03e90000") { routedSource() == [0x03, 0xe9, 0, 0] }
 watcher.send(Watcher.AROR.self, [0x07, 0xd1, 0, 0])
 watcher.wait(5, "audio output 2001's source was never reset") { routedSource() == [0x08, 0xfd, 0, 0] }
+// Fairlight analog input 1001's mic pad (CF2P: mask, -, input, pad on → FI2P: input, -, -, pad, pad on at 8).
+watcher.send(Watcher.CF2P.self, [1, 0, 0x03, 0xe9, 1, 0, 0, 0])
+watcher.wait(5, "input 1001's mic pad never turned on") { watcher.messages("FI2P").last { $0[0] == 0x03 && $0[1] == 0xe9 }?[8] == 1 }
 try checkRemoteSources(watcher)
 checkVisca(watcher)
 
@@ -647,5 +655,5 @@ watcher.wait(5, "the picture never had the sampled chroma key") {
 		&& chroma.apply(red: 0.8, green: 0.6, blue: 0.5).alpha > 0.99 && chroma.apply(red: 0.5, green: 0.5, blue: 0.5).alpha > 0.99
 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
 exit(0)

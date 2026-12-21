@@ -123,6 +123,11 @@ public func simulateSwitcher(
 	controllers.when { (ack: Raw<Titles.FTUA>, connection) in
 		uploads.acknowledge(ack.data, from: connection)
 	}
+	// FTAD: transfer ID (UInt16). Stops a download; the rest of it isn't sent.
+	controllers.when(title: "FTAD") { data, _ in
+		guard data.count >= 2 else { return }
+		uploads.cancelDownload(UInt16(data[data.startIndex]) << 8 | UInt16(data[data.startIndex + 1]))
+	}
 	simulateMediaPool(controllers, state: state, uploads: uploads, frameSize: model.frameSize, captureProgram: captureProgram)
 }
 
@@ -508,6 +513,8 @@ final class StillUploads {
 			sendNextChunk(id, to: connection)
 		}
 	}
+
+	func cancelDownload(_ id: UInt16) { downloads[id] = nil }
 
 	/// Keeps `downloadWindow` chunks in flight: one chunk per acknowledgement is one chunk per round trip, minutes for a busy 1080p still.
 	private func sendNextChunk(_ id: UInt16, to connection: ConnectionState) {

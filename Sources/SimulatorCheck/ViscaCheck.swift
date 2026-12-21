@@ -3,6 +3,8 @@ import Atem
 import Simulation
 
 extension Watcher {
+	enum CF2P: Title { static let title = Message.Title(string: "CF2P") }
+	enum FI2P: Title { static let title = Message.Title(string: "FI2P") }
 	enum vsIP: Title { static let title = Message.Title(string: "vsIP") }
 	enum vsDP: Title { static let title = Message.Title(string: "vsDP") }
 	enum vsDp: Title { static let title = Message.Title(string: "vsDp") }

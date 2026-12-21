@@ -92,6 +92,7 @@ public protocol Title { static var title: Message.Title { get } }
 /// Message titles Swift-Atem has no type for: multiview, and media pool downloads.
 public enum Titles {
 	public enum FTSU: Title { public static let title = Message.Title(string: "FTSU") }
+	public enum FTAD: Title { public static let title = Message.Title(string: "FTAD") }
 	public enum FTUA: Title { public static let title = Message.Title(string: "FTUA") }
 	public enum CMvI: Title { public static let title = Message.Title(string: "CMvI") }
 	public enum MvIn: Title { public static let title = Message.Title(string: "MvIn") }
