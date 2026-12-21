@@ -256,12 +256,17 @@ watcher.wait(5, "the talkback microphone gain never changed") { watcher.messages
 watcher.send(Watcher.TlMe.self, [0, 1, 0, 0])
 watcher.wait(5, "mix effect 1's tally config never changed") { watcher.messages("TlMe").last.map { $0[0] == 0 && $0[1] == 1 } ?? false }
 
-// Key 1's type and fill together (CKfT: mix effect, keyer, type, -, fill): luma, input 2. KBfT and KeBP follow.
+// Key 1's type and fill together (CKfT: mix effect, keyer, type, -, fill): luma, input 2. KeBP follows.
 watcher.send(Watcher.CKfT.self, [0, 0, 0, 0, 0, 2, 0, 0])
 watcher.wait(5, "key 1's type and fill never changed") {
-	watcher.messages("KBfT").last { $0[0] == 0 && $0[1] == 0 }.map { $0[2] == 0 && $0[4 ..< 6] == [0, 2] } ?? false
-		&& watcher.messages("KeBP").last { $0[0] == 0 && $0[1] == 0 }.map { $0[2] == 0 && $0[6 ..< 8] == [0, 2] } ?? false
+	watcher.messages("KeBP").last { $0[0] == 0 && $0[1] == 0 }.map { $0[2] == 0 && $0[6 ..< 8] == [0, 2] } ?? false
 }
+// Key 1 to chroma (CKTp: mask, mix effect, keyer, type), as ASC's Chroma tab does: KeBP follows, and no KBfT, which this
+// recording only has in its initial state (the simulator once sent a made-up short one, and ASC dropped the connection).
+let recordedKBfT = watcher.messages("KBfT").count
+watcher.send(Watcher.CKTp.self, [1, 0, 0, 1, 0, 0, 0, 0])
+watcher.wait(5, "key 1 never became a chroma key") { watcher.messages("KeBP").last { $0[0] == 0 && $0[1] == 0 }?[2] == 1 }
+check(watcher.messages("KBfT").count == recordedKBfT, "the simulator sent a KBfT")
 // Fade to black enabled (at 1), aux output 1's dim level (CFAO mask 8) and an analog input's mic power (CFEP mask 2).
 watcher.send(Watcher.FEna.self, [0, 0, 0, 0])
 watcher.wait(5, "fade to black was never disabled") { watcher.messages("FEna").last?[1] == 0 }

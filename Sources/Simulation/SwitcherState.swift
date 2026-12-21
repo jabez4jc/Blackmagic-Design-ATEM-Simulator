@@ -81,7 +81,7 @@ final class SwitcherState {
 		"AiVM": [0: []], "ClrM": [0: []], "DTOE": [0: []], "SSCs": [0: []], "SSDC": [0: []], "SLow": [0: []], "SPtM": [0: []],
 		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(2, 2)]], "auSS": [0: [Slot(2, 2)]],
 		"V3sl": [0: []], "SPZS": [0: []], "vsDp": [0: [Slot(2, 4)]],
-		"KBfT": [0: [Slot(0, 1), Slot(1, 1)]], "CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
+		"CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
 		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]],
@@ -232,16 +232,10 @@ extension SettingCommand {
 		               fields: [Field(bit: nil, set: Slot(0, 4), state: Slot(0, 4))]),
 		SettingCommand("TlMe", state: "TlMe", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
 		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
-		// An upstream key's type and fill together. CKfT: mix effect, keyer, type, -, fill (UInt16) → KBfT: mix effect,
-		// keyer, type, -, fill, cut (UInt16 each), and KeBP (type at 2, fill at 6). The type, fill and cut commands
-		// change KBfT too.
-		keyed("CKfT", "KBfT", mask: nil, [Field(bit: nil, set: Slot(2, 1), state: Slot(2, 1)), Field(bit: nil, set: Slot(4, 2), state: Slot(4, 2))]),
+		// An upstream key's type and fill together. CKfT: mix effect, keyer, type, -, fill (UInt16) → KeBP (type at 2, fill
+		// at 6). Newer switchers also answer with KBfT, but no recording has it, and ASC drops the connection on one it
+		// doesn't expect, so it's never made up.
 		keyed("CKfT", "KeBP", mask: nil, [Field(bit: nil, set: Slot(2, 1), state: Slot(2, 1)), Field(bit: nil, set: Slot(4, 2), state: Slot(6, 2))]),
-		keyed("CKeF", "KBfT", mask: nil, [Field(bit: nil, set: Slot(2, 2), state: Slot(4, 2))]),
-		keyed("CKeC", "KBfT", mask: nil, [Field(bit: nil, set: Slot(2, 2), state: Slot(6, 2))]),
-		SettingCommand("CKTp", state: "KBfT", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1),
-		               index: [Pair(set: 1, state: 0, size: 1), Pair(set: 2, state: 1, size: 1)],
-		               fields: [Field(bit: 1, set: Slot(3, 1), state: Slot(2, 1))]),
 		// CCcs: mask, -, -, -, periodic flush interval (UInt32) → CCst: the interval.
 		SettingCommand("CCcs", state: "CCst", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
 		               fields: [Field(bit: 1, set: Slot(4, 4), state: Slot(0, 4))]),
