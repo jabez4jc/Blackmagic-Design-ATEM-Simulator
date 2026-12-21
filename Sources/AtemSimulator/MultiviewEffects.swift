@@ -146,8 +146,8 @@ extension MultiviewPainter {
 	}
 
 	/// A key the transition takes on (`on`) or off goes with the background: it wipes with the wipe, cuts at a stinger's
-	/// trigger point, comes in after (or goes before) a dip's midpoint, sweeps with a DVE graphic, and mixes otherwise.
-	/// ponytail: DVE transitions mix the keys rather than moving them.
+	/// trigger point, comes in after (or goes before) a dip's midpoint, moves with its picture in a DVE transition (cut
+	/// where the other picture covers it), sweeps with a DVE graphic, and mixes otherwise.
 	func transitionKey(_ context: inout GraphicsContext, _ transition: SwitcherPicture.Transition, on: Bool, in rect: CGRect) {
 		let p = transition.position
 		switch transition.style {
@@ -168,6 +168,15 @@ extension MultiviewPainter {
 				rest.addPath(sweep)
 				context.clip(to: rest, style: FillStyle(eoFill: true))
 			}
+		case 3 where transition.effect < 32:
+			let places = dvePlacements(transition, in: rect)
+			let (own, other) = on ? (places.to, places.from) : (places.from, places.to)
+			if on != places.newOnTop {
+				var uncovered = Path(rect)
+				uncovered.addPath(other.outline)
+				context.clip(to: uncovered, style: FillStyle(eoFill: true))
+			}
+			place(&context, own, from: rect)
 		default: context.opacity = on ? p : 1 - p
 		}
 	}
@@ -231,48 +240,65 @@ extension MultiviewPainter {
 		}
 	}
 
+	/// Where a picture is during a DVE transition: drawn into `frame`, turned by `turn` degrees about its middle.
+	struct Placement {
+		var frame: CGRect, turn = 0.0
+		/// The area it covers.
+		var outline: Path {
+			Path(frame).applying(CGAffineTransform(translationX: frame.midX, y: frame.midY).rotated(by: turn * .pi / 180)
+				.translatedBy(x: -frame.midX, y: -frame.midY))
+		}
+	}
+
+	/// Where the old and new pictures are part way through a DVE transition, and whether the new one is on top.
 	/// Swoosh flies the new picture in from a side, spin turns it in from a corner, squeeze shrinks the old one into a
 	/// side and push slides both. Backwards, the old picture does the moving, the other way.
-	/// ponytail: straight-line moves, no motion curves; graphic effects mix.
-	private func drawDVE(_ transition: SwitcherPicture.Transition, from: UInt16, to: UInt16, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
+	/// ponytail: straight-line moves, no motion curves.
+	private func dvePlacements(_ transition: SwitcherPicture.Transition, in rect: CGRect) -> (from: Placement, to: Placement, newOnTop: Bool) {
 		let sides: [(x: Double, y: Double)] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
 		let corners: [(x: Double, y: Double)] = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
-		let effect = Int(transition.effect)
-		var (moving, still, p) = (to, from, transition.position)
-		if transition.reverse { (moving, still, p) = (from, to, 1 - transition.position) }
+		let effect = Int(transition.effect), reverse = transition.reverse
+		let p = reverse ? 1 - transition.position : transition.position
 		func box(scale: Double, towards side: (x: Double, y: Double), by amount: Double) -> CGRect {
 			CGRect(x: rect.midX - rect.width * scale / 2 + side.x * amount * rect.width, y: rect.midY - rect.height * scale / 2 + side.y * amount * rect.height,
 			       width: rect.width * scale, height: rect.height * scale)
 		}
-		func show(_ source: UInt16, in frame: CGRect, turned degrees: Double = 0, context: inout GraphicsContext) {
-			var layer = context
-			if degrees != 0 {
-				layer.translateBy(x: frame.midX, y: frame.midY)
-				layer.rotate(by: .degrees(degrees))
-				layer.translateBy(x: -frame.midX, y: -frame.midY)
-			}
-			layer.clip(to: Path(frame))
-			draw(source, in: frame, context: &layer, depth: depth)
-		}
+		let whole = Placement(frame: rect)
 		switch effect {
-		case 0 ..< 8, 8 ..< 16:  // swoosh, spin: the moving picture grows in over the still one
+		case 0 ..< 16:  // swoosh, spin: the moving picture (the new one, backwards the old) grows in over the other
 			let side = effect < 8 ? sides[effect] : corners[(effect - 8) % 4]
-			// Spin and the reverse of the others move the still picture underneath when it's the one going.
-			draw(still, in: rect, context: &context, depth: depth)
 			let turn = effect < 8 ? 0 : (1 - p) * (effect < 12 ? -360 : 360)
-			show(moving, in: box(scale: p, towards: side, by: (1 - p) * 0.75), turned: turn, context: &context)
-		case 16 ..< 24:  // squeeze: the old picture shrinks into a side, uncovering the new one
-			let side = sides[effect - 16]
-			let (shrinking, uncovered) = transition.reverse ? (to, from) : (from, to)
-			let q = transition.reverse ? 1 - transition.position : transition.position
-			draw(uncovered, in: rect, context: &context, depth: depth)
-			show(shrinking, in: box(scale: 1 - q, towards: side, by: q / 2), context: &context)
+			let moving = Placement(frame: box(scale: p, towards: side, by: (1 - p) * 0.75), turn: turn)
+			return reverse ? (moving, whole, false) : (whole, moving, true)
+		case 16 ..< 24:  // squeeze: the old picture (backwards the new) shrinks into a side, uncovering the other
+			let shrinking = Placement(frame: box(scale: 1 - p, towards: sides[effect - 16], by: p / 2))
+			return reverse ? (whole, shrinking, true) : (shrinking, whole, false)
 		default:  // push: the new picture pushes the old one out
 			let side = sides[effect - 24]
-			let q = transition.reverse ? 1 - transition.position : transition.position
-			let (entering, leaving) = transition.reverse ? (from, to) : (to, from)
-			show(leaving, in: box(scale: 1, towards: (-side.x, -side.y), by: q), context: &context)
-			show(entering, in: box(scale: 1, towards: side, by: 1 - q), context: &context)
+			let entering = Placement(frame: box(scale: 1, towards: side, by: 1 - p))
+			let leaving = Placement(frame: box(scale: 1, towards: (-side.x, -side.y), by: p))
+			return reverse ? (entering, leaving, true) : (leaving, entering, true)
+		}
+	}
+
+	/// Moves `context` so what's drawn in `rect` lands on `placement`, cut to it.
+	private func place(_ context: inout GraphicsContext, _ placement: Placement, from rect: CGRect) {
+		context.clip(to: placement.outline)
+		let frame = placement.frame
+		guard frame.width > 0, frame.height > 0 else { return context.clip(to: Path()) }
+		context.translateBy(x: frame.midX, y: frame.midY)
+		context.rotate(by: .degrees(placement.turn))
+		context.scaleBy(x: frame.width / rect.width, y: frame.height / rect.height)
+		context.translateBy(x: -rect.midX, y: -rect.midY)
+	}
+
+	private func drawDVE(_ transition: SwitcherPicture.Transition, from: UInt16, to: UInt16, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
+		let places = dvePlacements(transition, in: rect)
+		let layers = places.newOnTop ? [(from, places.from), (to, places.to)] : [(to, places.to), (from, places.from)]
+		for (source, placement) in layers {
+			var layer = context
+			place(&layer, placement, from: rect)
+			draw(source, in: rect, context: &layer, depth: depth)
 		}
 	}
 
