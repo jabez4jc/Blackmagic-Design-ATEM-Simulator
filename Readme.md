@@ -100,7 +100,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 ## Download
 
-Download `ATEM-Simulator-1.0.0.zip` from the [Releases](https://github.com/jabez4jc/Atem-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
+Download `ATEM-Simulator-1.0.0.zip` from the [Releases](https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
 The app isn't signed with an Apple Developer ID or notarized (that takes a paid Apple Developer Program membership), so macOS blocks the first launch with "Apple could not verify ATEM Simulator is free of malware". To open it anyway, once:
 
@@ -238,6 +238,11 @@ Scripts/generate-commands.py sofie-atem-connection
 
 ## Credits
 
+- The project began in 2018 as a fork of [Dev1an/Atem-Simulator](https://github.com/Dev1an/Atem-Simulator) by Damiaan Dufaux, with contributions from Todd Eichel; it has since been rewritten. Its history is kept in this repository.
 - [Swift-Atem](https://github.com/Dev1an/Swift-Atem) by Damiaan Dufaux (MIT). [Vendor/Swift-Atem](Vendor/Swift-Atem) is a copy of 2.0.0-alpha.2 with fixes; its README lists them.
 - Switcher recordings from [Sofie atem-connection](https://github.com/Sofie-Automation/sofie-atem-connection)'s test fixtures (MIT, commit `de1156f`); the licence is in [Sources/Simulation/Recordings](Sources/Simulation/Recordings).
 - ATEM and ATEM Software Control are products of Blackmagic Design. This project isn't affiliated with Blackmagic Design.
+
+## Licence
+
+MIT: see [LICENSE](LICENSE). Vendored code and recordings keep their own MIT licences, listed above.
