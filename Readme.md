@@ -144,6 +144,8 @@ Several apps can be connected at once, as with a real switcher.
 - drop a video or image file on an input (or choose one) to show it instead of the test picture, and clear it again. The simulator keeps a copy, so the original can be moved;
 - open each multiview, program, preview and aux (see [In a web browser](#in-a-web-browser)), and see the media pool's stills.
 
+![The control page, with a still and two video files on inputs 2, 3 and 5](Screenshots/control-page.png)
+
 The model and input files are saved, so the next start comes back the same. Starting it while it's already running opens the running one's page.
 
 Changes are only taken from the computer the simulator runs on, unless that computer ticks **Let other computers change these settings**; other computers can always open the outputs. Changes also have to come from the simulator's own page, so another website open in the same browser can't make them.
@@ -223,6 +225,8 @@ Each model starts from the multiview settings in its recording, and replies use 
 ### In a web browser
 
 While the simulator is on, it also serves its outputs to web browsers on TCP port 9910 (the switcher protocol is UDP 9910, so the two don't clash). Open `http://<IP address>:9910` on any device on the network, such as a tablet or a second computer used as a monitor; the simulator window shows the link. A menu picks the output (each multiview, program, preview or an aux) and the address remembers it (`#program`, `#aux2`, `#multiview1`), so a bookmark opens straight to it. The bar hides when the mouse rests; double-click or **Full screen** for a clean picture.
+
+![Multiview 1 in a web browser, with the still and video files from the control page on cameras 2, 3 and 5](Screenshots/browser-multiview.png)
 
 The page draws the same picture as the multiview windows, with uploaded stills and clip frames (sent at up to 960 and 640 pixels wide) and the video files chosen under **Inputs**, which each browser plays for itself (muted and looping, so not frame for frame in step with the app). A camera on an input only shows in the app; the page shows that input's test picture. The page works in current Safari, Chrome, Edge and Firefox.
 
