@@ -51,7 +51,7 @@ struct AtemSimulatorApp: App {
 						HStack {
 							Text("Multiview").font(.headline)
 							Spacer()
-							OutputButtons()
+							OutputButtons(picture: model.picture)
 						}
 						if model.picture.multiviews.isEmpty {
 							Text("This model has no multiview.").font(.caption).foregroundStyle(.secondary)
@@ -83,15 +83,41 @@ struct AtemSimulatorApp: App {
 			OutputWindow(model: model, source: 10011, title: "Preview")
 		}
 		.defaultSize(width: 960, height: 540)
+
+		WindowGroup("Aux", id: "aux", for: Int.self) { $aux in
+			let aux = aux ?? 0
+			OutputWindow(model: model, source: UInt16(8001 + aux), title: model.picture.auxName(aux))
+		}
+		.defaultSize(width: 960, height: 540)
 	}
 }
 
 struct OutputButtons: View {
+	let picture: SwitcherPicture
 	@Environment(\.openWindow) private var openWindow
 
 	var body: some View {
+		let auxes = picture.aux.keys.sorted()
+		if auxes.count == 1 {
+			Button("Aux View") { openWindow(id: "aux", value: auxes[0]) }
+		} else if auxes.count > 1 {
+			Menu("Aux View") {
+				ForEach(auxes, id: \.self) { aux in
+					Button(picture.auxName(aux)) { openWindow(id: "aux", value: aux) }
+				}
+			}
+			.fixedSize()
+		}
 		Button("Preview View") { openWindow(id: "preview") }
 		Button("Program View") { openWindow(id: "program") }
+	}
+}
+
+extension SwitcherPicture {
+	/// The aux output's name as the switcher reports it, such as "Output 1".
+	func auxName(_ aux: Int) -> String {
+		guard let names = names[UInt16(8001 + aux)] else { return "Aux \(aux + 1)" }
+		return names.long.isEmpty ? names.short : names.long
 	}
 }
 

@@ -28,7 +28,7 @@ struct MultiviewWindow: View {
 	}
 }
 
-/// Program or preview of the first M/E full size, as on a monitor; program is the same picture still capture takes.
+/// Program, preview or an aux output full size, as on a monitor; program is the same picture still capture takes.
 struct OutputWindow: View {
 	@ObservedObject var model: SimulatorModel
 	let source: UInt16
@@ -77,6 +77,11 @@ struct MultiviewPainter {
 
 	/// Program (or another source, such as preview) of the first mix effect filling the whole picture.
 	func paintProgram(in context: inout GraphicsContext, size: CGSize, source: UInt16 = 10010) {
+		// An aux carrying a multiview shows the whole multiview, as its monitor would.
+		if case 8001 ... 8024 = source, let routed = picture.aux[Int(source - 8001)], (9001 ... 9004).contains(routed),
+		   let multiview = picture.multiviews.first(where: { $0.id == Int(routed - 9001) }) {
+			return paint(multiview, in: &context, size: size)
+		}
 		context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
 		draw(source, in: CGRect(origin: .zero, size: size), context: &context)
 	}
