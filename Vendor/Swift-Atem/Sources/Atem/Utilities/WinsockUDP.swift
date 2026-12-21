@@ -30,9 +30,9 @@ final class WinsockUDP: @unchecked Sendable {  // `closing` is only used on the 
 	private var closing = false
 
 	/// - Parameters:
-	///   - received: called on `eventLoop` with each datagram.
+	///   - received: called on `eventLoop` with each datagram, and when it was read (``UDPStats/now()``).
 	///   - closed: called on `eventLoop` once the socket is closed, with an error if reading it failed.
-	init(port: UInt16, eventLoop: EventLoop, received: @escaping ([UInt8], SocketAddress) -> Void, closed: @escaping (Error?) -> Void) throws {
+	init(port: UInt16, eventLoop: EventLoop, received: @escaping (_ bytes: [UInt8], _ from: SocketAddress, _ readAt: Int64) -> Void, closed: @escaping (Error?) -> Void) throws {
 		try WinsockError.startUp()
 		let socket = WinSDK.socket(AF_INET, SOCK_DGRAM, CInt(IPPROTO_UDP.rawValue))
 		if socket == INVALID_SOCKET { throw WinsockError("socket") }
@@ -49,6 +49,13 @@ final class WinsockUDP: @unchecked Sendable {  // `closing` is only used on the 
 		var bufferSize: Int32 = 8 << 20
 		_ = withUnsafePointer(to: &bufferSize) {
 			$0.withMemoryRebound(to: CChar.self, capacity: 4) { setsockopt(socket, SOL_SOCKET, SO_RCVBUF, $0, 4) }
+		}
+		if UDPStats.enabled {
+			var actual: Int32 = 0, length: Int32 = 4
+			_ = withUnsafeMutablePointer(to: &actual) {
+				$0.withMemoryRebound(to: CChar.self, capacity: 4) { getsockopt(socket, SOL_SOCKET, SO_RCVBUF, $0, &length) }
+			}
+			print("UDP stats port \(port): receive buffer \(actual) bytes")
 		}
 
 		var address = sockaddr_in()
@@ -76,8 +83,8 @@ final class WinsockUDP: @unchecked Sendable {  // `closing` is only used on the 
 					}
 				}
 				if count >= 0 {
-					let datagram = Array(buffer[0..<Int(count)]), sender = SocketAddress(from)
-					eventLoop.execute { received(datagram, sender) }
+					let datagram = Array(buffer[0..<Int(count)]), sender = SocketAddress(from), readAt = UDPStats.now()
+					eventLoop.execute { received(datagram, sender, readAt) }
 					continue
 				}
 				let code = WSAGetLastError()

@@ -25,6 +25,8 @@ class HandlerWithTimer: ChannelInboundHandler {
 	var active = false
 	/// Set while active.
 	private(set) var output: Datagrams?
+	/// Set by ``UDPEndpoint`` when `ATEM_UDP_STATS` is.
+	var stats: UDPStats?
 
 	func channelActive(context: ChannelHandlerContext) {
 		start(Datagrams(
@@ -32,6 +34,7 @@ class HandlerWithTimer: ChannelInboundHandler {
 			send: { [weak self] bytes, address in
 				let envelope = AddressedEnvelope(remoteAddress: address, data: context.channel.allocator.buffer(bytes: bytes))
 				context.write(NIOAny(envelope)).whenFailure { self?.writeFailed($0) }
+				self?.stats?.countSent()
 			},
 			flush: { context.flush() }
 		))
@@ -39,7 +42,9 @@ class HandlerWithTimer: ChannelInboundHandler {
 
 	func channelRead(context: ChannelHandlerContext, data: NIOAny) {
 		var envelope = unwrapInboundIn(data)
+		let start = UDPStats.now()
 		received(envelope.data.readBytes(length: envelope.data.readableBytes) ?? [], from: envelope.remoteAddress)
+		stats?.received(handling: UDPStats.now() - start, waited: nil)
 	}
 
 	func errorCaught(context: ChannelHandlerContext, error: Error) {
@@ -69,9 +74,12 @@ class HandlerWithTimer: ChannelInboundHandler {
 
 	final func startLoop() {
 		guard active, let output else { return }
+		let due = UDPStats.now() + Self.sendInterval.nanoseconds
 		nextKeepAliveTask = output.eventLoop.scheduleTask(in: Self.sendInterval) { [weak self] in
 			if let handler = self, let output = handler.output {
+				let start = UDPStats.now()
 				handler.executeTimerTask(output)
+				handler.stats?.tick(lateness: start - due, duration: UDPStats.now() - start)
 				handler.startLoop()
 			}
 		}

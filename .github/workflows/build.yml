@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Diagnostics while the Windows sockets are tuned: UDP timing printed once a second.
+env:
+  ATEM_UDP_STATS: 1
+
 jobs:
   macos:
     runs-on: macos-15

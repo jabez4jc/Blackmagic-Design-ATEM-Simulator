@@ -19,17 +19,23 @@ final class UDPEndpoint {
 
 	init(port: Int, eventLoop: EventLoop, handler: HandlerWithTimer) {
 		self.eventLoop = eventLoop
+		if UDPStats.enabled { handler.stats = UDPStats(name: port == 0 ? "controller" : "port \(port)") }
 		#if os(Windows)
 		let closedPromise = eventLoop.makePromise(of: Void.self)
 		closed = closedPromise.futureResult
 		do {
-			let socket = try WinsockUDP(port: UInt16(port), eventLoop: eventLoop, received: handler.received, closed: { error in
+			let socket = try WinsockUDP(port: UInt16(port), eventLoop: eventLoop, received: { bytes, address, readAt in
+				let start = UDPStats.now()
+				handler.received(bytes, from: address)
+				handler.stats?.received(handling: UDPStats.now() - start, waited: start - readAt)
+			}, closed: { error in
 				handler.stop()
 				if let error { closedPromise.fail(error) } else { closedPromise.succeed(()) }
 			})
 			eventLoop.execute {
 				handler.start(Datagrams(eventLoop: eventLoop, send: { bytes, address in
 					if let error = socket.send(bytes, to: address) { handler.writeFailed(error) }
+					handler.stats?.countSent()
 				}, flush: {}))
 			}
 			started = eventLoop.makeSucceededVoidFuture()
