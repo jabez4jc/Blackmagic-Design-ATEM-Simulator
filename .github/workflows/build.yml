@@ -27,6 +27,9 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    # SwiftNIO's Windows UDP treats "would block" as an error and closes the socket (apple/swift-nio#3708, not yet
+    # merged), so the simulator can't keep a connection yet. Allowed to fail until a SwiftNIO release fixes it.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: compnerd/gha-setup-swift@main

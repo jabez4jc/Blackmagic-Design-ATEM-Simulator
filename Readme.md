@@ -117,7 +117,7 @@ To build the app yourself, run `Scripts/make-app.sh`. It writes `dist/ATEM Simul
 To run it from source instead:
 
 ```sh
-swift run -c release
+swift run -c release AtemSimulator
 ```
 
 The simulator window opens, sized to show all its sections, and the simulator starts listening on UDP port 9910 on every network interface.
@@ -127,6 +127,17 @@ The simulator window opens, sized to show all its sections, and the simulator st
 - **Apps on other devices** can connect to this Mac's local network IP address. While the simulator is on, its window shows each of the Mac's addresses with a **Copy** button.
 
 Several apps can be connected at once, as with a real switcher.
+
+### Without a window
+
+`AtemSimulatorHeadless` runs the switcher without a window, on macOS or Linux. It has no multiview, and off macOS it isn't advertised on the network, so connect ATEM Software Control to the computer's IP address.
+
+```sh
+swift run -c release AtemSimulatorHeadless "ATEM Mini Pro ISO"
+swift run -c release AtemSimulatorHeadless --list    # the models
+```
+
+It builds on Windows too, but doesn't work there yet: SwiftNIO's Windows UDP support closes the socket on a routine "try again" result ([apple/swift-nio#3708](https://github.com/apple/swift-nio/pull/3708)). It will once a SwiftNIO release fixes that.
 
 ### Network discovery
 
@@ -204,7 +215,7 @@ Each model starts from the multiview settings in its recording, and replies use 
 ## Checking the simulator
 
 ```sh
-swift run SimulatorCheck
+swift run -c release -Xswiftc -enable-testing SimulatorCheck
 ```
 
 Drives the simulator over UDP with Swift-Atem's controller and checks:
