@@ -63,6 +63,7 @@ final class WinsockUDP: @unchecked Sendable {  // `closing` is only used on the 
 			throw error
 		}
 
+		let inbox = Inbox()
 		let thread = Thread { [eventLoop] in
 			var buffer = [UInt8](repeating: 0, count: 65536)
 			while true {
@@ -76,8 +77,16 @@ final class WinsockUDP: @unchecked Sendable {  // `closing` is only used on the 
 					}
 				}
 				if count >= 0 {
-					let datagram = Array(buffer[0..<Int(count)]), sender = SocketAddress(from)
-					eventLoop.execute { received(datagram, sender) }
+					// Waking the event loop costs a round trip through a socket pair, so datagrams queue up and the
+					// loop is woken only when the queue was empty: a switcher resending its state stays in step.
+					let datagram = (Array(buffer[0..<Int(count)]), SocketAddress(from))
+					let wake = inbox.withLock { inbox.datagrams.append(datagram); return inbox.datagrams.count == 1 }
+					if wake {
+						eventLoop.execute {
+							let datagrams = inbox.withLock { defer { inbox.datagrams.removeAll() }; return inbox.datagrams }
+							for (bytes, sender) in datagrams { received(bytes, sender) }
+						}
+					}
 					continue
 				}
 				let code = WSAGetLastError()
@@ -99,6 +108,13 @@ final class WinsockUDP: @unchecked Sendable {  // `closing` is only used on the 
 		}
 		thread.name = "UDP \(port)"
 		thread.start()
+	}
+
+	/// Datagrams read but not yet handed to the event loop.
+	private final class Inbox: @unchecked Sendable {
+		let lock = NSLock()
+		var datagrams = [([UInt8], SocketAddress)]()
+		func withLock<T>(_ body: () -> T) -> T { lock.withLock(body) }
 	}
 
 	/// Sends a datagram; returns the error if it couldn't. Call on the event loop.
