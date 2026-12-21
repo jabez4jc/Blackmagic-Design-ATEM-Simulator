@@ -93,6 +93,9 @@ public typealias RawMessage = ArraySlice<UInt8>
 
 /// A utility to parse binary messages and look up corresponding message handlers.
 public class MessageParser {
+	/// Read once: `ProcessInfo.environment` rebuilds every variable on each read, which on Windows took the controller
+	/// about 12 ms a packet of initial state.
+	static let trace = ProcessInfo.processInfo.environment["ATEM_TRACE"] != nil
 	fileprivate var eventRegister = [UInt32: Message.Deserializable.Type]()
 	/// A registry with handlers for each message.
 	/// The keys in the registry are the message names and the values are functions that interprete and react on a message.
@@ -101,7 +104,7 @@ public class MessageParser {
 	fileprivate final func message(from bytes: RawMessage) throws -> (Message.Deserializable, Any)? {
 		let titlePosition = Message.Title.position.advanced(by: bytes.startIndex)
 		let title = UInt32(from: bytes[titlePosition])
-		if ProcessInfo.processInfo.environment["ATEM_TRACE"] != nil { FileHandle.standardError.write(Data("<- \(String(decoding: bytes[titlePosition], as: UTF8.self)) \(bytes[titlePosition.endIndex...].prefix(16).map { String(format: "%02x", $0) }.joined())\n".utf8)) }
+		if Self.trace { FileHandle.standardError.write(Data("<- \(String(decoding: bytes[titlePosition], as: UTF8.self)) \(bytes[titlePosition.endIndex...].prefix(16).map { String(format: "%02x", $0) }.joined())\n".utf8)) }
 		if let handler = handlerRegister[title] {
 			let type = eventRegister[title]!
 			let message = try type.init(with: bytes[titlePosition.endIndex...])
