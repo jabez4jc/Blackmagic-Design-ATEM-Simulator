@@ -103,7 +103,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 ## Download
 
-Download `ATEM-Simulator-1.2.0.zip` from the [Releases](https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
+Download `ATEM-Simulator-1.3.0.zip` from the [Releases](https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
 The app isn't signed with an Apple Developer ID or notarized (that takes a paid Apple Developer Program membership), so macOS blocks the first launch with "Apple could not verify ATEM Simulator is free of malware". To open it anyway, once:
 
@@ -113,7 +113,7 @@ The app isn't signed with an Apple Developer ID or notarized (that takes a paid 
 
 macOS then asks to let it find devices on your local network, which is how controllers on other Macs reach it, and for camera access the first time an input shows a camera.
 
-**On Windows**, download `ATEM-Simulator-Windows-1.2.0.zip`, unzip it and double-click **ATEM Simulator.exe**: it opens its [control page](#on-windows-and-linux) in your web browser. `ReadMe.txt` in the zip covers choosing a model, the first-launch warning (it isn't code signed, so click **More info**, then **Run anyway**) and connecting. It needs 64-bit Windows 10 or 11, and nothing else installed.
+**On Windows**, download `ATEM-Simulator-Windows-1.3.0.zip`, unzip it and double-click **ATEM Simulator.exe**: it opens its [control page](#on-windows-and-linux) in your web browser. `ReadMe.txt` in the zip covers choosing a model, the first-launch warning (it isn't code signed, so click **More info**, then **Run anyway**) and connecting. It needs 64-bit Windows 10 or 11, and nothing else installed.
 
 To build the app yourself, run `Scripts/make-app.sh`. It writes `dist/ATEM Simulator.app` and a zip of it, using only the Command Line Tools. `Scripts/make-icon.swift` draws the icon.
 
