@@ -93,7 +93,7 @@ final class SwitcherState {
 		"CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
-		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]],
+		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]], "MPAS": [0: [Slot(0, 1)]], "InMp": [0: [Slot(0, 2)]], "InVs": [0: [Slot(0, 2)]],
 	]
 	static let index = generatedIndex.merging(handWrittenIndex) { generated, _ in generated }
 
@@ -245,6 +245,12 @@ extension SettingCommand {
 		               fields: [Field(bit: nil, set: Slot(0, 4), state: Slot(0, 4))]),
 		SettingCommand("TlMe", state: "TlMe", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
 		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
+		// Per input, sent with their own titles: InMp, camera model; InVs, VISCA device (ffffffff: none). Input (UInt16),
+		// -, -, the value (UInt32). From BMDSwitcherAPI's SetCameraModel and SetViscaDeviceId.
+		SettingCommand("InMp", state: "InMp", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 2)],
+		               fields: [Field(bit: nil, set: Slot(4, 4), state: Slot(4, 4))]),
+		SettingCommand("InVs", state: "InVs", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 2)],
+		               fields: [Field(bit: nil, set: Slot(4, 4), state: Slot(4, 4))]),
 		// An upstream key's type and fill together. CKfT: mix effect, keyer, type, -, fill (UInt16) → KeBP (type at 2, fill
 		// at 6). Newer switchers also answer with KBfT, but no recording has it, and ASC drops the connection on one it
 		// doesn't expect, so it's never made up.

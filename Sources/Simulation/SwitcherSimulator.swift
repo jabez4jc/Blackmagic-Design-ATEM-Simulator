@@ -172,6 +172,17 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 		guard let clip = data.first else { return }
 		clear(clip: clip)
 	}
+	// SMPA: clip, name (64) → MPAS: the clip's audio renamed. CMPA: clip → MPAS: the clip's audio cleared. Not in
+	// atem-connection; read from BMDSwitcherAPI's CBMDSwitcherClip::SetAudioName and SetAudioInvalid.
+	controllers.when(title: "SMPA") { data, _ in
+		let data = Array(data)
+		guard data.count >= 65 else { return }
+		clipAudio(state, controllers, clip: data[0]) { $0.replaceSubrange(18 ..< 82, with: data[1 ..< 65]) }
+	}
+	controllers.when(title: "CMPA") { data, _ in
+		guard let clip = data.first else { return }
+		clipAudio(state, controllers, clip: clip) { $0.replaceSubrange(1 ..< 82, with: [UInt8](repeating: 0, count: 81)) }
+	}
 	// CLMP: no fields. Empties every still and clip. Not in atem-connection; read from BMDSwitcherAPI's
 	// CBMDSwitcherMediaPool::Clear.
 	controllers.when(title: "CLMP") { _, _ in
@@ -207,6 +218,13 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 			clear(clip: clip[0])
 		}
 	}
+}
+
+/// MPAS: clip + 1, has audio, hash (16), name (64). Read from BMDSwitcherAPI's
+/// CBMDSwitcherClip::HandleAtomMediaPlayerAudioEntry. Changes a clip's audio and tells the controllers.
+func clipAudio(_ state: SwitcherState, _ controllers: SwitcherConnections, clip: UInt8, _ change: (inout [UInt8]) -> Void) {
+	guard let audio = state["MPAS", UInt64(clip) + 1], audio.count >= 82 else { return }
+	controllers.send(title: "MPAS", data: state.update("MPAS", index: [UInt64(clip) + 1], length: audio.count, change))
 }
 
 /// The frames the media pool split (MPSp: frames for clips 1 to 4, UInt16 each) gives a clip; nil when there's no split.
@@ -385,7 +403,15 @@ final class StillUploads {
 
 		uploads[chunk.transferID] = nil
 		connection.send(Did.FinishDataTransfer(id: chunk.transferID))
-		guard !upload.isAudio else { return } // ponytail: clip audio is accepted and dropped; nothing plays sound
+		// ponytail: the sound itself is dropped; nothing plays it.
+		guard !upload.isAudio else {
+			let name = Array(upload.name.utf8.prefix(63)) + [UInt8](repeating: 0, count: 64 - min(upload.name.utf8.count, 63))
+			return clipAudio(state, controllers, clip: UInt8(upload.start.store - 1)) {
+				$0[1] = 1
+				$0.replaceSubrange(2 ..< 18, with: upload.hash)
+				$0.replaceSubrange(18 ..< 82, with: name)
+			}
+		}
 		guard !upload.isMacro else {
 			return macros.uploaded(upload.start.frameNumber, name: upload.name, description: upload.description, bytes: [UInt8](upload.data))
 		}
