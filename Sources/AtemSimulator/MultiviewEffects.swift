@@ -109,32 +109,66 @@ extension MultiviewPainter {
 			draw(p < 0.5 ? transition.dip : to, in: rect, context: &over, depth: depth)
 		case 2:
 			draw(from, in: rect, context: &context, depth: depth)
-			var wipe = transition.wipe
-			// Backwards, the old picture's shape closes instead of the new one's opening.
-			if transition.reverse { wipe.size = 1 - p; wipe.invert = true } else { wipe.size = p }
 			var incoming = context
-			clip(&incoming, to: wipe, in: rect)
+			clip(&incoming, to: wipeShape(transition), in: rect)
 			draw(to, in: rect, context: &incoming, depth: depth)
-			if transition.border > 0, p > 0, p < 1 {
-				var border = context
-				let edge = path(wipe, in: rect).strokedPath(StrokeStyle(lineWidth: transition.border * rect.height * 2))
-				border.clip(to: edge)
-				draw(transition.borderSource, in: rect, context: &border, depth: depth)
-			}
 		case 3 where transition.effect < 32:
 			drawDVE(transition, from: from, to: to, in: rect, context: &context, depth: depth)
 		case 4:
-			let elapsed = p * Double(transition.stinger.duration)
 			draw(from, in: rect, context: &context, depth: depth)
 			var cut = context
-			cut.opacity = min(1, max(0, (elapsed - Double(transition.stinger.trigger)) / Double(transition.stinger.mixRate)))
+			cut.opacity = stingerCut(transition)
 			draw(to, in: rect, context: &cut, depth: depth)
-			drawStinger(transition, frame: transition.stinger.preroll + Int(elapsed), elapsed: elapsed, in: rect, context: &context)
 		default:  // mix, and DVE graphics
 			draw(from, in: rect, context: &context, depth: depth)
 			var incoming = context
 			incoming.opacity = p
 			draw(to, in: rect, context: &incoming, depth: depth)
+		}
+	}
+
+	/// Where the new picture shows during a wipe: the pattern opening, or backwards the old picture's shape closing.
+	private func wipeShape(_ transition: SwitcherPicture.Transition) -> SwitcherPicture.Pattern {
+		var wipe = transition.wipe
+		if transition.reverse { wipe.size = 1 - transition.position; wipe.invert = true } else { wipe.size = transition.position }
+		return wipe
+	}
+
+	/// How far a stinger has cut to the new picture (0 … 1): at its trigger point, over its mix rate.
+	private func stingerCut(_ transition: SwitcherPicture.Transition) -> Double {
+		let elapsed = transition.position * Double(transition.stinger.duration)
+		return min(1, max(0, (elapsed - Double(transition.stinger.trigger)) / Double(transition.stinger.mixRate)))
+	}
+
+	/// A key the transition takes on (`on`) or off goes with the background: it wipes with the wipe, cuts at a stinger's
+	/// trigger point, comes in after (or goes before) a dip's midpoint, and mixes otherwise.
+	/// ponytail: DVE transitions mix the keys rather than moving them.
+	func transitionKey(_ context: inout GraphicsContext, _ transition: SwitcherPicture.Transition, on: Bool, in rect: CGRect) {
+		let p = transition.position
+		switch transition.style {
+		case 1: context.opacity = on ? max(0, p * 2 - 1) : max(0, 1 - p * 2)
+		case 2:
+			var shape = wipeShape(transition)
+			if !on { shape.invert.toggle() }
+			clip(&context, to: shape, in: rect)
+		case 4:
+			let cut = stingerCut(transition)
+			context.opacity = on ? cut : 1 - cut
+		default: context.opacity = on ? p : 1 - p
+		}
+	}
+
+	/// What a transition puts over the background and the keys it takes: a wipe's border and a stinger's clip.
+	func drawTransitionOverlay(_ transition: SwitcherPicture.Transition, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
+		let p = transition.position
+		if transition.style == 2, transition.border > 0, p > 0, p < 1 {
+			var border = context
+			border.clip(to: path(wipeShape(transition), in: rect).strokedPath(StrokeStyle(lineWidth: transition.border * rect.height * 2)))
+			draw(transition.borderSource, in: rect, context: &border, depth: depth)
+		}
+		if transition.style == 4 {
+			let elapsed = p * Double(transition.stinger.duration)
+			drawStinger(transition, frame: transition.stinger.preroll + Int(elapsed), elapsed: elapsed, in: rect, context: &context)
 		}
 	}
 

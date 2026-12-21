@@ -122,8 +122,9 @@ struct MultiviewPainter {
 	}
 
 	/// Program: the background (going to preview during a transition that takes it), the upstream keys on air (those the
-	/// transition takes on or off fading with it), then on the first mix effect the downstream keys unless it's a clean
-	/// feed, then fade to black. A preview transition runs on preview instead.
+	/// transition takes on or off going with the background), what the transition puts over them (a wipe's border, a
+	/// stinger), then on the first mix effect the downstream keys unless it's a clean feed, then fade to black. A preview
+	/// transition runs on preview instead.
 	private func drawProgram(_ me: Int, in rect: CGRect, context: inout GraphicsContext, depth: Int, clean: Bool = false) {
 		guard let program = picture.program[me] else { return }
 		let transition = picture.transitions[me].flatMap { $0.previewOnly ? nil : $0 }
@@ -155,10 +156,10 @@ struct MultiviewPainter {
 			let moving = transition.map { $0.selection & (2 << keyer) != 0 } ?? false
 			guard key.onAir || moving else { continue }
 			var layer = context
-			// ponytail: keys fade with every transition style, where a switcher wipes or stings them like the background.
-			if moving, let transition { layer.opacity = key.onAir ? 1 - transition.position : transition.position }
+			if moving, let transition { transitionKey(&layer, transition, on: !key.onAir, in: rect) }
 			drawKey(key, in: rect, context: &layer, depth: depth)
 		}
+		if let transition { drawTransitionOverlay(transition, in: rect, context: &context, depth: depth + 1) }
 	}
 
 	/// Preview: its background with the keys that will be on air after the next transition, or a preview transition
