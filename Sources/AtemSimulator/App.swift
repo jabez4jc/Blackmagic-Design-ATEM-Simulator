@@ -20,6 +20,7 @@ struct AtemSimulatorApp: App {
 				Text(model.isOn ? "Listening on UDP 9910 and advertised on the local network. Connect ATEM Software Control to 127.0.0.1 or pick it from the switchers on the network." : "Stopped")
 					.font(.caption)
 					.foregroundStyle(.secondary)
+				if model.isOn { AddressesView() }
 				if let error = model.error {
 					Text(error).font(.caption).foregroundStyle(.red)
 				}
@@ -89,6 +90,48 @@ struct AtemSimulatorApp: App {
 			OutputWindow(model: model, source: UInt16(8001 + aux), title: model.picture.auxName(aux))
 		}
 		.defaultSize(width: 960, height: 540)
+	}
+}
+
+/// The Mac's network addresses, which other computers connect to; checked every few seconds, as networks change.
+struct AddressesView: View {
+	var body: some View {
+		TimelineView(.periodic(from: .now, by: 5)) { _ in
+			let addresses = Self.addresses()
+			if addresses.isEmpty {
+				Text("Not on a network: only apps on this Mac can connect.").font(.caption).foregroundStyle(.secondary)
+			}
+			ForEach(addresses, id: \.address) { entry in
+				HStack {
+					Text("IP address").foregroundStyle(.secondary)
+					Text(entry.address).font(.body.monospacedDigit()).textSelection(.enabled)
+					Text(entry.interface).font(.caption).foregroundStyle(.secondary)
+					Button {
+						NSPasteboard.general.clearContents()
+						NSPasteboard.general.setString(entry.address, forType: .string)
+					} label: { Label("Copy", systemImage: "doc.on.doc") }
+						.controlSize(.small)
+				}
+			}
+		}
+	}
+
+	/// IPv4 addresses of the interfaces that are up, leaving out loopback and link-local ones.
+	static func addresses() -> [(interface: String, address: String)] {
+		var list: UnsafeMutablePointer<ifaddrs>?
+		guard getifaddrs(&list) == 0 else { return [] }
+		defer { freeifaddrs(list) }
+		var found = [(interface: String, address: String)]()
+		for entry in sequence(first: list!, next: { $0.pointee.ifa_next }) {
+			let flags = Int32(entry.pointee.ifa_flags)
+			guard let socket = entry.pointee.ifa_addr, socket.pointee.sa_family == UInt8(AF_INET),
+			      flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0 else { continue }
+			var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+			guard getnameinfo(socket, socklen_t(socket.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+			let address = String(cString: host)
+			if !address.hasPrefix("169.254.") { found.append((String(cString: entry.pointee.ifa_name), address)) }
+		}
+		return found
 	}
 }
 

@@ -123,7 +123,7 @@ The simulator window opens and the simulator starts listening on UDP port 9910 o
 
 - **ATEM Software Control** lists it under **ATEM Switchers on Network** as "*model* Simulator", for example "ATEM Mini Extreme ISO Simulator". Pick it there, or enter an IP address.
 - **Apps on the same Mac** can connect to `127.0.0.1`.
-- **Apps on other devices** can connect to this Mac's local network IP address (System Settings › Network).
+- **Apps on other devices** can connect to this Mac's local network IP address. While the simulator is on, its window shows each of the Mac's addresses with a **Copy** button.
 
 Several apps can be connected at once, as with a real switcher.
 
