@@ -16,6 +16,7 @@ async function poll() {
 		const response = await fetch("picture", { cache: "no-store" });
 		picture = await response.json();
 		connected = true;
+		document.getElementById("controls").hidden = !picture.control;
 		updateViews();
 		answerRequests();
 	} catch {

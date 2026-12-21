@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATEM Simulator</title>
+<style>
+	:root { color-scheme: dark; }
+	body { margin: 0; background: #161616; color: #e8e8e8; font: 14px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; }
+	main { max-width: 760px; margin: 0 auto; padding: 20px 20px 60px; }
+	header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+	h1 { font-size: 20px; font-weight: 600; margin: 0; flex: 1; }
+	h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #999; margin: 28px 0 8px; }
+	section { background: #212121; border: 1px solid #2e2e2e; border-radius: 8px; padding: 12px 14px; }
+	.row { display: flex; align-items: center; gap: 10px; padding: 6px 0; flex-wrap: wrap; }
+	.row + .row { border-top: 1px solid #2c2c2c; }
+	.grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.dim { color: #8c8c8c; }
+	select, button { font: inherit; color: #eee; background: #333; border: 1px solid #4a4a4a; border-radius: 6px; padding: 4px 10px; }
+	button:not(:disabled):hover, select:not(:disabled):hover { border-color: #777; }
+	button:disabled, select:disabled { opacity: 0.45; }
+	select#model { max-width: 100%; }
+	#power.on { background: #7a1f1f; border-color: #a33; }
+	#power.off { background: #1f5f2c; border-color: #3a8a4a; }
+	.pill { font-size: 12px; padding: 2px 9px; border-radius: 99px; background: #333; }
+	.pill.on { background: #1f5f2c; }
+	.pill.error { background: #7a1f1f; }
+	#message { margin-top: 12px; padding: 8px 12px; border-radius: 6px; background: #4a2a12; display: none; }
+	#message.shown { display: block; }
+	code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: #2c2c2c; padding: 1px 5px; border-radius: 4px; }
+	a { color: #8ab4ff; }
+	.links { display: flex; flex-wrap: wrap; gap: 8px; }
+	.links a { padding: 4px 10px; border: 1px solid #4a4a4a; border-radius: 6px; text-decoration: none; color: #e8e8e8; background: #2a2a2a; }
+	.input.dragging { outline: 2px dashed #8ab4ff; outline-offset: 2px; border-radius: 4px; }
+	.progress { width: 90px; }
+	#stills { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+	#stills figure { margin: 0; }
+	#stills canvas { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 4px; display: block; }
+	#stills figcaption { font-size: 12px; color: #999; margin-top: 3px; }
+	label { display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+	<header>
+		<h1>ATEM Simulator</h1>
+		<span id="status" class="pill">Connecting…</span>
+		<button id="power" type="button" disabled>Turn on</button>
+	</header>
+	<div id="message"></div>
+
+	<h2>Switcher</h2>
+	<section>
+		<div class="row">
+			<span class="grow dim">Model</span>
+			<select id="model" aria-label="Switcher model" disabled></select>
+		</div>
+	</section>
+
+	<h2>Connect ATEM Software Control</h2>
+	<section id="addresses"></section>
+
+	<h2>Outputs</h2>
+	<section>
+		<div class="links" id="outputs"></div>
+		<p class="dim" style="margin: 10px 0 0">Keep an output page open while you use input files, Capture Still or a chroma key's sample box: the page does that drawing.</p>
+	</section>
+
+	<h2>Inputs</h2>
+	<section id="inputs"></section>
+	<p class="dim">Drop a video or image file on an input, or choose one, to show it instead of the test picture. The simulator keeps a copy, so the file can be moved afterwards.</p>
+
+	<h2>Media pool</h2>
+	<section><div id="stills"></div><p id="noStills" class="dim" style="margin: 0">No stills uploaded.</p></section>
+
+	<h2>Access</h2>
+	<section>
+		<label><input type="checkbox" id="others"> Let other computers change these settings</label>
+		<p class="dim" style="margin: 6px 0 0" id="accessNote">Other computers can always see the outputs. Only this computer can change this.</p>
+	</section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let state = null, canChange = false, uploading = new Map();
+
+/// Makes an element with text content (never HTML: names come from controllers and files).
+function element(tag, text, className) {
+	const e = document.createElement(tag);
+	if (text !== undefined) e.textContent = text;
+	if (className) e.className = className;
+	return e;
+}
+
+function show(message) {
+	$("message").textContent = message || "";
+	$("message").classList.toggle("shown", !!message);
+}
+
+async function change(path, body) {
+	try {
+		const response = await fetch(`api/${path}`, {
+			method: "POST", headers: { "X-ATEM-Simulator": "control", "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
+		});
+		if (!response.ok) show(await response.text()); else show("");
+	} catch { show("The simulator isn't answering. Is it still running?"); }
+	refresh();
+}
+
+async function refresh() {
+	try {
+		const response = await fetch("api/state", { cache: "no-store" });
+		state = await response.json();
+	} catch {
+		state = null;
+	}
+	render();
+}
+
+function render() {
+	const status = $("status");
+	if (!state) {
+		status.textContent = "Not running"; status.className = "pill error";
+		for (const id of ["power", "model", "others"]) $(id).disabled = true;
+		return;
+	}
+	canChange = state.thisComputer || state.allowOtherComputers;
+	status.textContent = state.busy ? "Changing…" : state.on ? "On" : "Off";
+	status.className = "pill" + (state.on ? " on" : "") + (state.error ? " error" : "");
+	if (state.error) show(state.error);
+
+	const power = $("power");
+	power.textContent = state.on ? "Turn off" : "Turn on";
+	power.className = state.on ? "on" : "off";
+	power.disabled = !canChange || state.busy;
+
+	const model = $("model");
+	if (model.options.length !== state.models.length) {
+		model.replaceChildren(...state.models.map(name => { const o = element("option", name); o.value = name; return o; }));
+	}
+	if (document.activeElement !== model) model.value = state.model;
+	model.disabled = !canChange || state.busy;
+
+	const addresses = [["On this computer", "127.0.0.1"], ...state.addresses.map(a => ["From other computers", a])];
+	$("addresses").replaceChildren(...addresses.map(([where, address]) => {
+		const row = element("div", undefined, "row");
+		row.append(element("span", where, "grow dim"), element("code", address));
+		const copy = element("button", "Copy");
+		copy.type = "button";
+		copy.onclick = () => navigator.clipboard?.writeText(address).then(() => { copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1200); });
+		row.append(copy);
+		return row;
+	}));
+
+	renderInputs();
+	const others = $("others");
+	others.checked = state.allowOtherComputers;
+	others.disabled = !state.thisComputer || state.busy;
+	$("accessNote").textContent = state.thisComputer
+		? "Other computers can always see the outputs."
+		: state.allowOtherComputers ? "This computer is allowed to change settings." : "Only the computer running the simulator can change settings.";
+}
+
+function renderInputs() {
+	const list = $("inputs");
+	if (!state.inputs.length) {
+		list.replaceChildren(element("p", state.on ? "Waiting for the switcher…" : "Turn the simulator on to see its inputs.", "dim"));
+		return;
+	}
+	// Rebuilt only when something shown changes, so a file chooser or drag isn't interrupted.
+	const key = JSON.stringify([state.inputs, canChange, [...uploading]]);
+	if (list.dataset.key === key) return;
+	list.dataset.key = key;
+	list.replaceChildren(...state.inputs.map(input => {
+		const row = element("div", undefined, "row input");
+		row.append(element("span", `${input.id}`, "dim"), element("span", input.name, "grow"));
+		const progress = uploading.get(input.id);
+		row.append(element("span", progress !== undefined ? `Sending ${progress}%` : input.file || "Test picture", input.file ? "" : "dim"));
+		const picker = element("input");
+		picker.type = "file"; picker.accept = "video/*,image/*"; picker.hidden = true;
+		picker.onchange = () => picker.files[0] && upload(input.id, picker.files[0]);
+		const choose = element("button", "Choose…");
+		choose.type = "button"; choose.disabled = !canChange || progress !== undefined;
+		choose.onclick = () => picker.click();
+		row.append(picker, choose);
+		if (input.file) {
+			const clear = element("button", "Clear");
+			clear.type = "button"; clear.disabled = !canChange;
+			clear.onclick = () => change(`input/${input.id}/clear`);
+			row.append(clear);
+		}
+		if (canChange) {
+			row.ondragover = e => { e.preventDefault(); row.classList.add("dragging"); };
+			row.ondragleave = () => row.classList.remove("dragging");
+			row.ondrop = e => { e.preventDefault(); row.classList.remove("dragging"); if (e.dataTransfer.files[0]) upload(input.id, e.dataTransfer.files[0]); };
+		}
+		return row;
+	}));
+}
+
+function upload(input, file) {
+	// XMLHttpRequest rather than fetch, for the upload's progress.
+	const request = new XMLHttpRequest();
+	request.open("POST", `api/input/${input}`);
+	request.setRequestHeader("X-ATEM-Simulator", "control");
+	request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
+	uploading.set(input, 0); render();
+	request.upload.onprogress = e => { if (e.lengthComputable) { uploading.set(input, Math.floor(e.loaded * 100 / e.total)); render(); } };
+	request.onload = () => { uploading.delete(input); show(request.status < 300 ? "" : request.responseText); refresh(); };
+	request.onerror = () => { uploading.delete(input); show("The file couldn't be sent."); refresh(); };
+	request.send(file);
+}
+
+// Outputs and the media pool, from the picture (`?control`: this page doesn't draw captures, so it doesn't count as one that does).
+const stills = new Map();
+async function refreshPicture() {
+	let picture;
+	try { picture = await (await fetch("picture?control", { cache: "no-store" })).json(); } catch { return; }
+	const outputs = (picture.multiviews || []).map(mv => [`multiview${mv.id + 1}`, `Multiview ${mv.id + 1}`]);
+	outputs.push(["program", "Program"], ["preview", "Preview"]);
+	for (const aux of Object.keys(picture.aux || {}).map(Number).sort((a, b) => a - b)) {
+		const names = (picture.names || {})[8001 + aux];
+		outputs.push([`aux${aux + 1}`, names && (names[0] || names[1]) || `Aux ${aux + 1}`]);
+	}
+	const links = outputs.map(([hash, name]) => { const a = element("a", name); a.href = `/#${hash}`; a.target = "_blank"; return a; });
+	$("outputs").replaceChildren(...links);
+
+	const versions = picture.stills || {};
+	const slots = Object.keys(versions).map(Number).sort((a, b) => a - b);
+	$("noStills").hidden = slots.length > 0;
+	for (const slot of [...stills.keys()]) if (!(slot in versions)) { stills.get(slot).figure.remove(); stills.delete(slot); }
+	for (const slot of slots) {
+		let shown = stills.get(slot);
+		if (!shown) {
+			const figure = element("figure"), canvas = element("canvas");
+			figure.append(canvas, element("figcaption", `Still ${slot + 1}`));
+			shown = { figure, canvas, version: null };
+			stills.set(slot, shown);
+		}
+		$("stills").append(shown.figure);  // keeps slot order
+		if (shown.version === versions[slot]) continue;
+		shown.version = versions[slot];
+		fetch(`still/${slot}`, { cache: "no-store" }).then(r => r.arrayBuffer()).then(buffer => {
+			const view = new DataView(buffer), w = view.getUint32(0), h = view.getUint32(4);
+			if (!w || !h || buffer.byteLength < 8 + w * h * 4) return;
+			shown.canvas.width = w; shown.canvas.height = h;
+			shown.canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer, 8, w * h * 4), w, h), 0, 0);
+		}).catch(() => {});
+	}
+}
+
+$("power").onclick = () => change("power", { on: !state.on });
+$("model").onchange = e => change("model", { model: e.target.value });
+$("others").onchange = e => change("access", { allow: e.target.checked });
+refresh(); refreshPicture();
+setInterval(refresh, 1000);
+setInterval(refreshPicture, 2000);
+</script>
+</body>
+</html>

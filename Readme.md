@@ -1,6 +1,6 @@
 # ATEM Simulator
 
-A Mac app, and a windowless version for Windows and Linux, that pretends to be a Blackmagic Design ATEM switcher, so you can use ATEM Software Control without the hardware. Pick from 15 real switcher models, upload stills to the media pool, and change multiview settings; the simulator answers the way the switcher would and shows you what it received.
+A Mac app, and a version for Windows and Linux controlled from a web browser, that pretends to be a Blackmagic Design ATEM switcher, so you can use ATEM Software Control without the hardware. Pick from 15 real switcher models, upload stills to the media pool, and change multiview settings; the simulator answers the way the switcher would and shows you what it received.
 
 ![ATEM Software Control connected to the simulator, acting as an ATEM Mini Extreme ISO G2](Screenshots/software-control-switcher.png)
 
@@ -71,7 +71,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
 - **Simulator window**: shows the Mac's IP addresses with a Copy button for connecting from other devices, the media pool stills, each input's picture, and the multiview settings. **Program View**, **Preview View** and **Aux View** open those outputs full size in windows of their own. The window sizes itself to show every section, up to the screen's height, whenever the content changes (another model, stills arriving); beyond that it scrolls.
-- **Windows and Linux**: the switcher runs [without a window](#without-a-window), with its outputs in a web browser. Windows has a ready-to-run download.
+- **Windows and Linux**: a [control page in the web browser](#on-windows-and-linux) powers the switcher, picks its model and takes video and image files for inputs, and the outputs show in the browser too. Windows has a ready-to-run download.
 - **Browser view**: any device on the network can open the multiviews, program, preview and auxes in a web browser at `http://<IP address>:9910` (see below).
 - **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and draws each multiview in a window of its own (see below).
 - **Switching**: Cut and Auto swap program and preview and take or drop the keyers selected for the next transition. Auto and the T-bar run frame by frame at the model's frame rate, for the rate of the chosen style (mix, dip, wipe, DVE, or a stinger's clip length). Choosing a style or changing its rate shows straight away in ATEM Software Control's transition rate, as on a switcher. A wipe or DVE transition with flip-flop on runs the other way each time. Preview transitions, fade to black (and cutting straight to or from black), and downstream keyer Auto and Tie work too.
@@ -113,7 +113,7 @@ The app isn't signed with an Apple Developer ID or notarized (that takes a paid 
 
 macOS then asks to let it find devices on your local network, which is how controllers on other Macs reach it, and for camera access the first time an input shows a camera.
 
-**On Windows**, download `ATEM-Simulator-Windows-1.2.0.zip`, unzip it and double-click **ATEM Simulator.exe**: it runs [without a window](#without-a-window), with its outputs in a web browser. `ReadMe.txt` in the zip covers choosing a model, the first-launch warning (it isn't code signed, so click **More info**, then **Run anyway**) and connecting. It needs 64-bit Windows 10 or 11, and nothing else installed.
+**On Windows**, download `ATEM-Simulator-Windows-1.2.0.zip`, unzip it and double-click **ATEM Simulator.exe**: it opens its [control page](#on-windows-and-linux) in your web browser. `ReadMe.txt` in the zip covers choosing a model, the first-launch warning (it isn't code signed, so click **More info**, then **Run anyway**) and connecting. It needs 64-bit Windows 10 or 11, and nothing else installed.
 
 To build the app yourself, run `Scripts/make-app.sh`. It writes `dist/ATEM Simulator.app` and a zip of it, using only the Command Line Tools. `Scripts/make-icon.swift` draws the icon.
 
@@ -125,7 +125,7 @@ To run it from source instead:
 swift run -c release AtemSimulator
 ```
 
-On Windows or Linux, see [Without a window](#without-a-window) instead.
+On Windows or Linux, see [On Windows and Linux](#on-windows-and-linux) instead.
 
 The simulator window opens, sized to show all its sections, and the simulator starts listening on UDP port 9910 on every network interface.
 
@@ -135,19 +135,30 @@ The simulator window opens, sized to show all its sections, and the simulator st
 
 Several apps can be connected at once, as with a real switcher.
 
-### Without a window
+### On Windows and Linux
 
-`AtemSimulatorHeadless` runs the switcher without a window, on macOS, Linux or Windows. Its outputs are in a web browser at `http://<IP address>:9910` (see [In a web browser](#in-a-web-browser)). Off macOS it isn't advertised on the network, so connect ATEM Software Control to the computer's IP address.
+`AtemSimulatorHeadless` runs the switcher without the Mac app, on Windows, Linux or macOS, and is controlled from a web browser. Started, it opens its **control page**, `http://127.0.0.1:9910/control`, where you:
+
+- turn the simulator on and off, and pick the switcher model;
+- see this computer's IP addresses, with Copy buttons, for connecting ATEM Software Control from other computers;
+- drop a video or image file on an input (or choose one) to show it instead of the test picture, and clear it again. The simulator keeps a copy, so the original can be moved;
+- open each multiview, program, preview and aux (see [In a web browser](#in-a-web-browser)), and see the media pool's stills.
+
+The model and input files are saved, so the next start comes back the same. Starting it while it's already running opens the running one's page.
+
+Changes are only taken from the computer the simulator runs on, unless that computer ticks **Let other computers change these settings**; other computers can always open the outputs. Changes also have to come from the simulator's own page, so another website open in the same browser can't make them.
+
+Off macOS it isn't advertised on the network, so connect ATEM Software Control to `127.0.0.1` or to the computer's IP address.
+
+Started from a terminal, it also takes the model and input files on the command line, which are saved the same way:
 
 ```sh
 swift run -c release AtemSimulatorHeadless "ATEM Mini Pro ISO"
 swift run -c release AtemSimulatorHeadless --list    # the models
-swift run -c release AtemSimulatorHeadless --input 3=talk.mp4 --input 4=logo.png
+swift run -c release AtemSimulatorHeadless --input 3=talk.mp4 --input 4=logo.png --no-browser
 ```
 
-`--input` shows a video (looping, muted) or image file on an input instead of its test picture. The simulator only serves the file; the browser page plays it, so any format the browser plays works (MP4 with H.264 everywhere).
-
-Without the app, an open browser page also does the drawing the simulator needs: **Capture Still** stores program as the page renders it, inputs' files included, and a chroma key's sample box takes its colour from the page's picture. Keep a page open while you use them: with none open, a capture is mid grey and sampling leaves the key colour as it is.
+The simulator only serves input files; the browser page plays them, so any format the browser plays works (MP4 with H.264 everywhere). An open output page also does the drawing the simulator needs: **Capture Still** stores program as the page renders it, inputs' files included, and a chroma key's sample box takes its colour from the page's picture. Keep an output page open while you use them: with none open, a capture is mid grey and sampling leaves the key colour as it is.
 
 On Windows the switcher and the browser view use Winsock sockets of their own, because SwiftNIO's Windows sockets close on a routine "try again" result ([apple/swift-nio#3708](https://github.com/apple/swift-nio/pull/3708)). Every CI build checks it on Windows. Releases include it packaged with the Swift runtime (see [Download](#download)), so it runs without Swift installed.
 
@@ -252,6 +263,7 @@ Drives the simulator over UDP with Swift-Atem's controller and checks the follow
 - multiview windows are placed as the switcher places them, for 10- and 16-window models;
 - a still capture fills the first free slot and can be cleared, and camera control parameters can be set and adjusted;
 - a 3-frame clip uploads frame by frame, is named, and its frames download again;
+- the control page powers the switcher, changes its model and keeps input files (also sent over a real socket, written to disk as they arrive), refuses changes without the page's header, for another host name or from other computers until allowed, and keeps its settings;
 - a controller that connects afterwards gets the changed state, including the renamed macro and 600 camera parameters (more separate messages than one packet each could carry, which once got new controllers of a Constellation 8K dropped).
 
 Quit the app first, because both use UDP port 9910, and quit ATEM Software Control too: it connects to the check's switcher and locks the media pool, which makes the upload check fail.

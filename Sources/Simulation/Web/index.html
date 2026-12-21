@@ -11,6 +11,7 @@
 	       background: rgba(20, 20, 20, 0.85); transition: opacity 0.4s; z-index: 1; }
 	#bar.idle { opacity: 0; pointer-events: none; }
 	#model { flex: 1; opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#controls { color: #eee; text-decoration: none; border: 1px solid #555; border-radius: 5px; padding: 3px 8px; background: #333; }
 	select, button { font: inherit; color: #eee; background: #333; border: 1px solid #555; border-radius: 5px; padding: 3px 8px; }
 	#status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #888; pointer-events: none; }
 </style>
@@ -19,6 +20,7 @@
 <div id="bar">
 	<select id="view" aria-label="Output"></select>
 	<span id="model"></span>
+	<a id="controls" href="control" target="_blank" hidden>Controls</a>
 	<button id="fullscreen" type="button">Full screen</button>
 </div>
 <canvas id="screen"></canvas>

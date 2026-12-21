@@ -16,7 +16,9 @@ import NIOHTTP1
 /// `/sample/<id>` a sampled colour as JSON `[red, green, blue]` (0 … 1), answering the picture's `requests`.
 public final class WebViewer {
 	public static let port = 9910
-	private let model: SwitcherModel
+	private var model: SwitcherModel
+	/// Where there's no app window, the control page's owner (see `SimulatorControl`): `/control` and `/api/…`.
+	weak var control: SimulatorControl?
 	private let lock = NSLock()
 	private var picture = SwitcherPicture()
 	private var stills = [UInt16: Image]()
@@ -33,9 +35,14 @@ public final class WebViewer {
 	private var server: WinsockHTTPServer?
 	#else
 	private var channel: Channel?
+	/// Open connections, closed with the server: browsers keep theirs open, and would go on talking to a stopped one.
+	private var connections = [ObjectIdentifier: Channel]()
 	#endif
 
 	struct Image { var version: Int, bytes: [UInt8] }
+	/// Where a request's body goes: kept in memory, written to a file as it arrives (input uploads), or ignored, with
+	/// the answer already decided.
+	enum Body { case memory, file(URL), refused(Response) }
 	struct Response {
 		var status: HTTPResponseStatus, type: String, body: [UInt8], headers = [(String, String)]()
 	}
@@ -46,12 +53,17 @@ public final class WebViewer {
 	public func start() throws {
 		#if os(Windows)
 		// SwiftNIO's Windows sockets fail on "would block" (apple/swift-nio#3708), so there it's a server of our own.
-		server = try WinsockHTTPServer(port: UInt16(Self.port)) { [unowned self] in respond(to: $0, body: $1) }
+		server = try WinsockHTTPServer(port: UInt16(Self.port), receive: { [unowned self] in receive($0, peer: $1) },
+		                               respond: { [unowned self] in respond(to: $0, body: $1, peer: $2, file: $3) })
 		#else
 		let bootstrap = ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
 			.serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-			.childChannelInitializer { channel in
-				channel.pipeline.configureHTTPServerPipeline().flatMap { channel.pipeline.addHandler(Handler(viewer: self)) }
+			.childChannelInitializer { [weak self] channel in
+				guard let self else { return channel.close() }
+				let id = ObjectIdentifier(channel)
+				lock.withLock { self.connections[id] = channel }
+				channel.closeFuture.whenComplete { [weak self] _ in self?.lock.withLock { _ = self?.connections.removeValue(forKey: id) } }
+				return channel.pipeline.configureHTTPServerPipeline().flatMap { channel.pipeline.addHandler(Handler(viewer: self)) }
 			}
 		channel = try bootstrap.bind(host: "0.0.0.0", port: Self.port).wait()
 		#endif
@@ -64,6 +76,7 @@ public final class WebViewer {
 		#else
 		try? channel?.close().wait()
 		channel = nil
+		for connection in lock.withLock({ connections.values }) { try? connection.close().wait() }
 		#endif
 	}
 
@@ -71,6 +84,22 @@ public final class WebViewer {
 	static func headers(for response: Response, keepAlive: Bool) -> [(String, String)] {
 		[("Content-Type", response.type), ("Content-Length", "\(response.body.count)"), ("Cache-Control", "no-store")]
 			+ response.headers + (keepAlive ? [] : [("Connection", "close")])
+	}
+
+	var modelName: String { lock.withLock { model.name } }
+
+	/// The source names in the picture, long ones, by source ID.
+	var sourceNames: [UInt16: String] { lock.withLock { picture.names.mapValues(\.long) } }
+
+	/// Starts over as `model`: no picture, stills or clips until the new switcher sends them.
+	func reset(model: SwitcherModel) {
+		lock.withLock {
+			self.model = model
+			picture = SwitcherPicture()
+			stills = [:]
+			clips = [:]
+			version += 1
+		}
 	}
 
 	/// What the switcher shows now; call with every picture the simulator makes.
@@ -151,14 +180,27 @@ public final class WebViewer {
 		return bytes
 	}
 
-	/// The answer to a request.
-	func respond(to head: HTTPRequestHead, body: [UInt8]) -> Response {
+	/// Where a request's body should go, from its head, before the body arrives.
+	func receive(_ head: HTTPRequestHead, peer: String?) -> Body {
+		head.uri.hasPrefix("/api/") ? control?.receive(head, peer: peer) ?? .memory : .memory
+	}
+
+	/// The answer to a request from `peer` (its IP address). `file` holds the body when `receive` said so.
+	func respond(to head: HTTPRequestHead, body: [UInt8], peer: String? = "127.0.0.1", file: URL? = nil) -> Response {
 		let parts = head.uri.split(separator: "?").first.map { $0.split(separator: "/").map(String.init) } ?? []
+		if parts.first == "api" {
+			guard let control else { return Self.notFound }
+			return control.respond(to: head, body: body, peer: peer, file: file)
+		}
+		if head.method == .GET, parts == ["control"], control != nil {
+			let (status, type, body) = Self.page("control", "html", type: "text/html; charset=utf-8")
+			return Response(status: status, type: type, body: body)
+		}
 		if head.method == .POST {
 			guard parts.count == 2, let id = Int(parts[1]) else { return Self.notFound }
 			switch parts[0] {
 			case "capture":
-				let (width, height) = model.frameSize
+				let (width, height) = lock.withLock { model.frameSize }
 				guard body.count == width * height * 4 else { return Response(status: .badRequest, type: "text/plain", body: Array("Wrong size".utf8)) }
 				guard let done = lock.withLock({ captures.removeValue(forKey: id) }) else { return Self.notFound }
 				done(Data(body))
@@ -187,12 +229,14 @@ public final class WebViewer {
 		case nil: return Self.page("index", "html", type: "text/html; charset=utf-8")
 		case "viewer.js": return Self.page("viewer", "js", type: "text/javascript; charset=utf-8")
 		case "picture":
-			let picture = lock.withLock { self.picture }
+			let (picture, model) = lock.withLock { (self.picture, self.model) }
 			var object = picture.json
 			object["model"] = model.name
 			object["frameSize"] = [model.frameSize.width, model.frameSize.height]
+			object["control"] = control != nil
 			lock.withLock {
-				lastPoll = ProcessInfo.processInfo.systemUptime
+				// The control page reads the picture too (`?control`), but can't render captures or samples.
+				if !path.hasSuffix("?control") { lastPoll = ProcessInfo.processInfo.systemUptime }
 				object["stills"] = Dictionary(uniqueKeysWithValues: stills.map { ("\($0.key)", $0.value.version) })
 				object["clips"] = Dictionary(uniqueKeysWithValues: clips.map { clip, frames in
 					("\(clip)", Dictionary(uniqueKeysWithValues: frames.map { ("\($0.key)", $0.value.version) }))
@@ -268,6 +312,9 @@ public final class WebViewer {
 		let viewer: WebViewer
 		var head: HTTPRequestHead?
 		var body = [UInt8]()
+		/// Where this request's body goes (see `WebViewer.receive`), and the file being written for `.file`.
+		var destination = Body.memory
+		var upload: FileHandle?
 
 		init(viewer: WebViewer) { self.viewer = viewer }
 
@@ -276,12 +323,32 @@ public final class WebViewer {
 			case .head(let head):
 				self.head = head
 				body.removeAll(keepingCapacity: false)
+				// ponytail: uploads are written on the event loop; fine for one person dropping files on a page.
+				destination = viewer.receive(head, peer: context.remoteAddress?.ipAddress)
+				if case .file(let url) = destination {
+					FileManager.default.createFile(atPath: url.path, contents: nil)
+					upload = try? FileHandle(forWritingTo: url)
+					if upload == nil { destination = .refused(Response(status: .internalServerError, type: "text/plain", body: Array("Can't write the file".utf8))) }
+				}
 			case .body(var buffer):
-				if body.count + buffer.readableBytes <= Self.maxBody { body += buffer.readBytes(length: buffer.readableBytes) ?? [] }
+				switch destination {
+				case .memory: if body.count + buffer.readableBytes <= Self.maxBody { body += buffer.readBytes(length: buffer.readableBytes) ?? [] }
+				case .file: try? upload?.write(contentsOf: buffer.readBytes(length: buffer.readableBytes) ?? [])
+				case .refused: break
+				}
 			case .end:
 				guard let head else { return }
-				let response = viewer.respond(to: head, body: body)
+				let response: Response
+				switch destination {
+				case .memory: response = viewer.respond(to: head, body: body, peer: context.remoteAddress?.ipAddress)
+				case .file(let url):
+					try? upload?.close()
+					upload = nil
+					response = viewer.respond(to: head, body: [], peer: context.remoteAddress?.ipAddress, file: url)
+				case .refused(let refusal): response = refusal
+				}
 				body.removeAll(keepingCapacity: false)
+				destination = .memory
 				let headers = HTTPHeaders(WebViewer.headers(for: response, keepAlive: head.isKeepAlive))
 				context.write(wrapOutboundOut(.head(HTTPResponseHead(version: head.version, status: response.status, headers: headers))), promise: nil)
 				context.write(wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: response.body)))), promise: nil)

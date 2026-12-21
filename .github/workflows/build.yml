@@ -60,11 +60,14 @@ jobs:
           $exe = "ATEM-Simulator-Windows\ATEM Simulator.exe"
           & $exe --list
           if ($LASTEXITCODE -ne 0) { throw "--list failed" }
-          $p = Start-Process $exe -ArgumentList '"ATEM Mini Pro ISO"' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $p = Start-Process $exe -ArgumentList '"ATEM Mini Pro ISO" --no-browser' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           Start-Sleep 5
           Get-Content out.txt, err.txt
           if ($p.HasExited) { throw "the simulator exited with $($p.ExitCode)" }
           if (-not (Get-NetUDPEndpoint -LocalPort 9910 -ErrorAction SilentlyContinue)) { throw "nothing listening on UDP 9910" }
+          $state = Invoke-RestMethod http://127.0.0.1:9910/api/state
+          if (-not $state.on -or $state.model -ne "ATEM Mini Pro ISO") { throw "the control page says: $($state | ConvertTo-Json)" }
+          if ((Invoke-WebRequest http://127.0.0.1:9910/control -UseBasicParsing).StatusCode -ne 200) { throw "no control page" }
           Stop-Process $p
           Rename-Item .build-hidden .build
       - uses: actions/upload-artifact@v4

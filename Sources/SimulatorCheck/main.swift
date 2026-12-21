@@ -708,10 +708,11 @@ check(request(.POST, "/capture/\(captureID!)", body: [UInt8](repeating: 7, count
 
 // And over a real socket: two requests on one kept-alive connection, then a POST body.
 try web.start()
-func fetch(_ path: String, method: String = "GET", body: Data? = nil) -> (status: Int, body: Data)? {
+func fetch(_ path: String, method: String = "GET", headers: [String: String] = [:], body: Data? = nil) -> (status: Int, body: Data)? {
 	var request = URLRequest(url: URL(string: "http://127.0.0.1:\(WebViewer.port)\(path)")!)
 	request.httpMethod = method
 	request.httpBody = body
+	for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
 	let done = DispatchSemaphore(value: 0)
 	var result: (Int, Data)?
 	URLSession.shared.dataTask(with: request) { data, response, _ in
@@ -727,5 +728,86 @@ check(servedScript?.status == 200 && servedScript!.body.count > 1000, "the brows
 check(fetch("/sample/999999", method: "POST", body: Data("[0, 0, 0]".utf8))?.status == 404, "a POST over TCP wasn't answered")
 web.stop()
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture, stills and input files and takes captures and samples from a page (also over TCP), and new controllers get the current state")
+// MARK: Control page
+// Where there's no app window, the browser page powers the switcher, picks its model and takes input files.
+try switcher.close().wait()
+let controlFolder = startupStates.appending(path: "Control")
+let control = SimulatorControl(folder: controlFolder)
+control.change {
+	$0.model = "ATEM Mini Pro ISO"
+	$0.on = true
+}
+control.start()
+check(control.lastError == nil, "the control page's switcher didn't start: \(control.lastError ?? "")")
+/// A request to the control page from `peer`, with the page's header and this computer's Host unless told otherwise.
+func api(_ method: HTTPMethod, _ path: String, peer: String = "127.0.0.1", host: String = "127.0.0.1:9910", fromPage: Bool = true,
+         headers: [(String, String)] = [], body: [UInt8] = []) -> WebViewer.Response {
+	let head = HTTPRequestHead(version: .http1_1, method: method, uri: path,
+	                           headers: HTTPHeaders([("Host", host)] + (fromPage ? [("X-ATEM-Simulator", "control")] : []) + headers))
+	switch control.web.receive(head, peer: peer) {
+	case .memory: return control.web.respond(to: head, body: body, peer: peer)
+	case .file(let url):
+		try? Data(body).write(to: url)
+		return control.web.respond(to: head, body: [], peer: peer, file: url)
+	case .refused(let refusal): return refusal
+	}
+}
+func controlState() -> [String: Any] {
+	(try? JSONSerialization.jsonObject(with: Data(api(.GET, "/api/state").body))) as? [String: Any] ?? [:]
+}
+/// Waits up to 10 seconds for the control page's state to settle as `condition` wants.
+func waitForControl(_ what: String, _ condition: ([String: Any]) -> Bool) {
+	let until = Date() + 10
+	while Date() < until {
+		let state = controlState()
+		if state["busy"] as? Bool == false, condition(state) { return }
+		Thread.sleep(forTimeInterval: 0.1)
+	}
+	check(false, "the control page never \(what): \(controlState())")
+}
+func controlInputs() -> [[String: Any]] { controlState()["inputs"] as? [[String: Any]] ?? [] }
+waitForControl("showed the Mini Pro ISO's 4 inputs") {
+	$0["on"] as? Bool == true && $0["model"] as? String == "ATEM Mini Pro ISO" && ($0["models"] as? [String])?.count == 15
+		&& ($0["inputs"] as? [Any])?.count == 4
+}
+check(api(.GET, "/control").status == .ok, "the control page isn't served")
+check(api(.POST, "/api/power", fromPage: false, body: Array(#"{"on": false}"#.utf8)).status == .forbidden, "a change without the page's header was taken")
+check(api(.POST, "/api/power", host: "attacker.example", body: Array(#"{"on": false}"#.utf8)).status == .forbidden,
+      "a change for another host name was taken (DNS rebinding)")
+check(api(.POST, "/api/power", peer: "192.0.2.7", body: Array(#"{"on": false}"#.utf8)).status == .forbidden, "another computer changed settings")
+check(api(.POST, "/api/input/2", headers: [("X-File-Name", "setup.exe")], body: [1]).status == .badRequest, "an input took a file it can't play")
+check(api(.POST, "/api/model", body: Array(#"{"model": "ATEM Mini"}"#.utf8)).status == .noContent, "the model change wasn't taken")
+waitForControl("switched to the ATEM Mini") { $0["model"] as? String == "ATEM Mini" && $0["on"] as? Bool == true }
+// A file dropped on an input is kept (named safely) and served to output pages.
+check(api(.POST, "/api/input/2", headers: [("X-File-Name", "..%2Fclip%20one.mp4")], body: Array("0123456789".utf8)).status == .noContent,
+      "an input file wasn't taken")
+waitForControl("showed input 2's file") { _ in controlInputs().contains { $0["id"] as? Int == 2 && $0["file"] as? String == "clip one.mp4" } }
+check(control.web.respond(to: HTTPRequestHead(version: .http1_1, method: .GET, uri: "/input/2", headers: ["Range": "bytes=0-3"]), body: []).body
+	== Array("0123".utf8), "an input file from the control page isn't served")
+check(api(.POST, "/api/access", peer: "192.0.2.7", body: Array(#"{"allow": true}"#.utf8)).status == .forbidden, "another computer let itself in")
+check(api(.POST, "/api/access", body: Array(#"{"allow": true}"#.utf8)).status == .noContent, "other computers couldn't be allowed")
+waitForControl("allowed other computers") { $0["allowOtherComputers"] as? Bool == true }
+check(api(.POST, "/api/power", peer: "192.0.2.7", body: Array(#"{"on": false}"#.utf8)).status == .noContent, "an allowed computer couldn't change settings")
+waitForControl("switched off") { $0["on"] as? Bool == false }
+let reopened = SimulatorControl(folder: controlFolder).current
+check(reopened.model == "ATEM Mini" && reopened.inputs["2"].map { FileManager.default.fileExists(atPath: $0) } == true && reopened.allowOtherComputers,
+      "the control page's settings weren't kept: \(reopened)")
+check(api(.POST, "/api/input/2/clear").status == .noContent, "an input file couldn't be cleared")
+waitForControl("cleared input 2") { _ in true }
+check(!FileManager.default.fileExists(atPath: reopened.inputs["2"]!), "a cleared input's file was left behind")
+// Over a real socket, so the upload goes through the platform's server, written to disk as it arrives.
+try control.web.start()
+let bigFile = Data((0 ..< 3_000_000).map { UInt8(truncatingIfNeeded: $0 * 7) })
+let servedControl = fetch("/control"); check(servedControl?.status == 200, "the control page isn't served over TCP: \(servedControl.map { "\($0.status) \(String(decoding: $0.body.prefix(200), as: UTF8.self))" } ?? "no answer")")
+check(fetch("/api/input/1", method: "POST", headers: ["X-ATEM-Simulator": "control", "X-File-Name": "logo.png"], body: bigFile)?.status == 204,
+      "an input file wasn't taken over TCP")
+waitForControl("showed input 1's file") { _ in SimulatorControl(folder: controlFolder).current.inputs["1"] != nil }
+let keptFile = SimulatorControl(folder: controlFolder).current.inputs["1"].flatMap { FileManager.default.contents(atPath: $0) }
+check(keptFile == bigFile, "an input file sent over TCP wasn't kept whole (\(keptFile?.count ?? 0) of \(bigFile.count) bytes)")
+check(fetch("/api/power", method: "POST", headers: ["X-File-Name": "x"], body: Data(#"{"on": true}"#.utf8))?.status == 403,
+      "a change over TCP without the page's header was taken")
+control.web.stop()
+control.stop()
+
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture, stills and input files and takes captures and samples from a page (also over TCP), the control page powers the switcher, changes its model, keeps input files (also over TCP), refuses changes from other sites and computers until allowed and keeps its settings, and new controllers get the current state")
 exit(0)

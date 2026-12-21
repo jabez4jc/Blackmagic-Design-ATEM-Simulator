@@ -1,18 +1,22 @@
 ATEM Simulator for Windows
 
 Pretends to be a Blackmagic Design ATEM switcher, so ATEM Software Control can be used
-without the hardware. It runs in a console window; the multiview, program, preview and
-auxes are shown in a web browser.
+without the hardware. You control it from a page in your web browser, which also shows
+the multiview, program, preview and auxes.
 
 Run it
-  Double-click "ATEM Simulator.exe" for an ATEM Mini Extreme ISO G2. For another model,
-  open Command Prompt in this folder and run, for example:
+  Double-click "ATEM Simulator.exe". A console window opens (it shows what the simulator
+  is doing; closing it stops the simulator) and so does the control page in your browser:
+  http://127.0.0.1:9910/control
 
-    "ATEM Simulator.exe" "ATEM Mini Pro ISO"
-    "ATEM Simulator.exe" --list                  (the models)
-    "ATEM Simulator.exe" --input 3=talk.mp4       (a video or image on input 3)
+  On the control page you can:
+  - turn the simulator on and off and pick the switcher model;
+  - see this computer's IP addresses, to connect from other computers;
+  - drop a video or image file on an input to show it instead of the test picture;
+  - open the multiview, program, preview and auxes, and see the media pool.
 
-  Press Ctrl-C, or close the window, to stop it.
+  The model and input files are remembered for next time. Double-clicking again while it's
+  running just opens the control page.
 
 First launch
   The program isn't code signed, so Windows may say "Windows protected your PC". Click
@@ -20,11 +24,13 @@ First launch
   so ATEM Software Control on other computers can reach it.
 
 Connect
-  In ATEM Software Control, connect to 127.0.0.1 on this computer, or to its IP address
-  from another one (run ipconfig to see it). It isn't found under Switchers on Network.
-  For the outputs, open http://127.0.0.1:9910 in a browser (or http://<IP address>:9910).
-  Keep a page open: it plays --input files, renders Capture Still and samples chroma key
-  colours.
+  In ATEM Software Control, connect to 127.0.0.1 on this computer, or to the address the
+  control page shows from another one. It isn't listed under Switchers on Network.
+  Keep an output page (Multiview, Program...) open while using input files, Capture Still
+  or a chroma key's sample box: the page does that drawing.
+
+  Only this computer can change settings, unless you tick "Let other computers change
+  these settings" on its control page. Other computers can always see the outputs.
 
 Needs 64-bit Windows 10 or 11. Everything it needs is in this folder; keep the files together.
 
