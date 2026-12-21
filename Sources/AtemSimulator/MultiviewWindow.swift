@@ -28,22 +28,24 @@ struct MultiviewWindow: View {
 	}
 }
 
-/// The program output full size, as a switcher sends it to its program monitor: the same picture still capture takes.
-struct ProgramWindow: View {
+/// Program or preview of the first M/E full size, as on a monitor; program is the same picture still capture takes.
+struct OutputWindow: View {
 	@ObservedObject var model: SimulatorModel
+	let source: UInt16
+	let title: String
 
 	var body: some View {
 		let (width, height) = model.switcherModel.frameSize
 		TimelineView(.animation(minimumInterval: 1 / 25)) { timeline in
 			Canvas { context, size in
 				MultiviewPainter(picture: model.picture, stills: model.stills, time: timeline.date.timeIntervalSinceReferenceDate, frames: model.feeds.frames, clips: model.clips)
-					.paintProgram(in: &context, size: size)
+					.paintProgram(in: &context, size: size, source: source)
 			}
 		}
 		.aspectRatio(CGFloat(width) / CGFloat(height), contentMode: .fit)
 		.frame(minWidth: 480, minHeight: 270)
 		.background(Color.black)
-		.navigationTitle("Program · \(model.switcherModel.name)")
+		.navigationTitle("\(title) · \(model.switcherModel.name)")
 	}
 }
 
@@ -73,10 +75,10 @@ struct MultiviewPainter {
 		}
 	}
 
-	/// Program of the first mix effect filling the whole picture.
-	func paintProgram(in context: inout GraphicsContext, size: CGSize) {
+	/// Program (or another source, such as preview) of the first mix effect filling the whole picture.
+	func paintProgram(in context: inout GraphicsContext, size: CGSize, source: UInt16 = 10010) {
 		context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-		draw(10010, in: CGRect(origin: .zero, size: size), context: &context)
+		draw(source, in: CGRect(origin: .zero, size: size), context: &context)
 	}
 
 	// MARK: Tally and labels

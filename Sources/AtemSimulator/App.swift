@@ -51,7 +51,7 @@ struct AtemSimulatorApp: App {
 						HStack {
 							Text("Multiview").font(.headline)
 							Spacer()
-							OpenProgramButton()
+							OutputButtons()
 						}
 						if model.picture.multiviews.isEmpty {
 							Text("This model has no multiview.").font(.caption).foregroundStyle(.secondary)
@@ -75,16 +75,22 @@ struct AtemSimulatorApp: App {
 		.defaultSize(width: 960, height: 540)
 
 		Window("Program", id: "program") {
-			ProgramWindow(model: model)
+			OutputWindow(model: model, source: 10010, title: "Program")
+		}
+		.defaultSize(width: 960, height: 540)
+
+		Window("Preview", id: "preview") {
+			OutputWindow(model: model, source: 10011, title: "Preview")
 		}
 		.defaultSize(width: 960, height: 540)
 	}
 }
 
-struct OpenProgramButton: View {
+struct OutputButtons: View {
 	@Environment(\.openWindow) private var openWindow
 
 	var body: some View {
+		Button("Preview View") { openWindow(id: "preview") }
 		Button("Program View") { openWindow(id: "program") }
 	}
 }
