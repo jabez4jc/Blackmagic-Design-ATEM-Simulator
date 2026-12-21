@@ -75,4 +75,12 @@ func simulateResets(_ controllers: SwitcherConnections, state: SwitcherState, on
 		restore("InPr", [data.integer(at: Slot(0, 2))], [Slot(2, 20), Slot(22, 4), Slot(26, 1)])
 		onChange()
 	}
+	// AROR: audio routing output (UInt32). Puts back the output's source (AROP: output, source, … at 4). Not in
+	// atem-connection; read from BMDSwitcherAPI's CBMDSwitcherAudioRoutingOutput::SetDefaultSource.
+	controllers.when(title: "AROR") { data, _ in
+		let data = Array(data)
+		guard data.count >= 4 else { return }
+		restore("AROP", [data.integer(at: Slot(0, 4))], [Slot(4, 4)])
+		onChange()
+	}
 }

@@ -97,6 +97,9 @@ final class Watcher {
 	enum CSTL: Title { static let title = Message.Title(string: "CSTL") }
 	enum CCmd: Title { static let title = Message.Title(string: "CCmd") }
 	enum SMPC: Title { static let title = Message.Title(string: "SMPC") }
+	enum AROC: Title { static let title = Message.Title(string: "AROC") }
+	enum AROR: Title { static let title = Message.Title(string: "AROR") }
+	enum AROP: Title { static let title = Message.Title(string: "AROP") }
 	enum SMPA: Title { static let title = Message.Title(string: "SMPA") }
 	enum CMPA: Title { static let title = Message.Title(string: "CMPA") }
 	enum InMp: Title { static let title = Message.Title(string: "InMp") }
@@ -135,7 +138,7 @@ final class Watcher {
 			record(MPrp.self, switcher); record(MRPr.self, switcher); record(MRcS.self, switcher)
 			record(RTMS.self, switcher); record(RTMR.self, switcher); record(RTMD.self, switcher)
 			record(StRS.self, switcher); record(SRST.self, switcher); record(STAB.self, switcher)
-			record(MPAS.self, switcher); record(InMp.self, switcher)
+			record(MPAS.self, switcher); record(InMp.self, switcher); record(AROP.self, switcher)
 			record(FMLv.self, switcher); record(FDLv.self, switcher); record(FASP.self, switcher); record(MPfe.self, switcher); record(CCdP.self, switcher); record(MPCS.self, switcher); record(RCPS.self, switcher)
 			record(KBfT.self, switcher); record(KeBP.self, switcher); record(FEna.self, switcher); record(FMAO.self, switcher); record(FIEP.self, switcher); record(auSE.self, switcher); record(auSS.self, switcher); record(FTDE.self, switcher)
 			record(RXSS.self, switcher); record(RXCP.self, switcher); record(KACC.self, switcher)
