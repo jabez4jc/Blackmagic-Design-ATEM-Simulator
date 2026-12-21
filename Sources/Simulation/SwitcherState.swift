@@ -43,6 +43,8 @@ final class SwitcherState {
 	private var recorded = [Key: [UInt8]]()
 	/// Messages that weren't in the recording, in the order they were first made.
 	private var added = [Key]()
+	/// Recorded messages removed since (a remote source …): left out for controllers that connect later.
+	private var removed = Set<Key>()
 
 	/// Titles whose index fields don't tell their recorded messages apart: these stay exactly as recorded.
 	private var ambiguous = Set<String>()
@@ -61,7 +63,7 @@ final class SwitcherState {
 			titles.insert(command.title)
 			let data = Array(recording[command.packet][command.data])
 			guard let key = key(command.title, data) else { continue }
-			if let earlier = messages[key], earlier != data { ambiguous.insert(command.title) }
+			if let earlier = messages[key], earlier != data, !Self.laterWins.contains(command.title) { ambiguous.insert(command.title) }
 			messages[key] = data
 		}
 		messages = messages.filter { !ambiguous.contains($0.key.title) }
@@ -93,8 +95,12 @@ final class SwitcherState {
 		"CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
-		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]], "MPAS": [0: [Slot(0, 1)]], "InMp": [0: [Slot(0, 2)]], "InVs": [0: [Slot(0, 2)]],
+		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]], "RILo": [0: [Slot(0, 4)]], "RIMs": [0: [Slot(0, 4)]], "RSDs": [0: []],
+		"RSis": [0: []], "RSpr": [0: []], "RSca": [0: []], "MPAS": [0: [Slot(0, 1)]], "InMp": [0: [Slot(0, 2)]], "InVs": [0: [Slot(0, 2)]],
 	]
+	/// Titles recorded more than once whose copies differ only in uninitialised bytes past their fields: the later copy
+	/// is what the switcher holds.
+	static let laterWins: Set<String> = ["RSis"]
 	static let index = generatedIndex.merging(handWrittenIndex) { generated, _ in generated }
 
 	/// The index fields of a state message for this protocol version.
@@ -130,10 +136,19 @@ final class SwitcherState {
 			data = [UInt8](repeating: 0, count: max(length, indexSlots(title).map(\.end).max() ?? 0))
 			for (slot, value) in zip(indexSlots(title), index) { data.write(value, at: slot) }
 			added.append(key)
+			removed.remove(key)
 		}
 		change(&data)
 		messages[key] = data
 		return data
+	}
+
+	/// Drops a message: it's no longer sent to controllers that connect later.
+	func remove(_ title: String, index: [UInt64]) {
+		let key = Key(title: title, index: index)
+		messages[key] = nil
+		added.removeAll { $0 == key }
+		removed.insert(key)
 	}
 
 	/// Applies a settings command to its state message and returns the new message, or nil if the command is too short.
@@ -177,7 +192,9 @@ final class SwitcherState {
 				guard length >= 8, offset + length <= packet.count else { break }
 				let title = String(decoding: packet[offset + 4 ..< offset + 8], as: UTF8.self)
 				let data = Array(packet[offset + 8 ..< offset + length])
-				let current = recorded.contains(title) ? data : key(title, data).flatMap { messages[$0] } ?? data
+				let stored = key(title, data)
+				if !recorded.contains(title), let stored, removed.contains(stored) { offset += length; continue }
+				let current = recorded.contains(title) ? data : stored.flatMap { messages[$0] } ?? data
 				if current.count == data.count {
 					rebuilt += packet[offset ..< offset + 8] + current
 				} else {
@@ -245,6 +262,18 @@ extension SettingCommand {
 		               fields: [Field(bit: nil, set: Slot(0, 4), state: Slot(0, 4))]),
 		SettingCommand("TlMe", state: "TlMe", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 1)],
 		               fields: [Field(bit: nil, set: Slot(1, 1), state: Slot(1, 1))]),
+		// Remote sources, from BMDSwitcherAPI's CBMDSwitcherRemoteSource and …Configuration. Sent with their own titles:
+		// RSDs, discoverable; RSis, internet address (256) and port (UInt16); RIMs, an external source's ID (UInt32), key
+		// (64) and name (64). RISs: source ID (UInt32), enabled, -, linked input (UInt16, ffff: none) → RILo: ID, name
+		// (64), model (64), connected, enabled, linked input.
+		SettingCommand("RSDs", state: "RSDs", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [],
+		               fields: [Field(bit: nil, set: Slot(0, 1), state: Slot(0, 1))]),
+		SettingCommand("RSis", state: "RSis", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [],
+		               fields: [Field(bit: nil, set: Slot(0, 258), state: Slot(0, 258))]),
+		SettingCommand("RIMs", state: "RIMs", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 4)],
+		               fields: [Field(bit: nil, set: Slot(4, 128), state: Slot(4, 128))]),
+		SettingCommand("RISs", state: "RILo", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 4)],
+		               fields: [Field(bit: nil, set: Slot(4, 1), state: Slot(133, 1)), Field(bit: nil, set: Slot(6, 2), state: Slot(134, 2))]),
 		// Per input, sent with their own titles: InMp, camera model; InVs, VISCA device (ffffffff: none). Input (UInt16),
 		// -, -, the value (UInt32). From BMDSwitcherAPI's SetCameraModel and SetViscaDeviceId.
 		SettingCommand("InMp", state: "InMp", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 2)],

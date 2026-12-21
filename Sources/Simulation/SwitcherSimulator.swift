@@ -90,6 +90,7 @@ public func simulateSwitcher(
 	_ = AudioMeters(controllers, state: state)
 	simulateCameraControl(controllers, state: state, onChange: changed)
 	simulateResets(controllers, state: state, onChange: changed)
+	simulateRemoteSources(controllers, state: state, onChange: changed)
 	_ = Clocks(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	_ = FlyKeys(controllers, state: state, frameRate: model.frameRate, onChange: changed)
 	hyperDecks = HyperDecks(controllers, state: state, onChange: changed)
