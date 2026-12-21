@@ -129,6 +129,7 @@ final class Transitions {
 
 	private func auto(_ me: UInt8) {
 		guard running["me\(me)"] == nil else { return }
+		stinger(me, play: true)
 		let frames = rate(me)
 		guard frames > 0 else { return complete(me) }
 		run("me\(me)", frames: frames) { [self] count in
@@ -143,6 +144,7 @@ final class Transitions {
 	/// The T-bar: the transition follows the handle and completes when it reaches the end.
 	private func handle(_ me: UInt8, position handle: UInt16) {
 		let frames = rate(me)
+		if handle > 0, state["TrPs", UInt64(me)].map({ $0.count > 1 && $0[1] == 0 }) ?? true { stinger(me, play: true) }
 		if handle >= 10000 {
 			complete(me)
 		} else {
@@ -174,10 +176,35 @@ final class Transitions {
 				}
 			}
 		}
+		stinger(me, play: false)
+		// Flip-flop: a wipe (TWpP: reverse at 16, flip-flop at 17) or DVE (TDvP: reverse at 15, flip-flop at 16) runs the
+		// other way next time.
+		let style = state["TrSS", index].map { $0.count > 1 ? $0[1] : 0 } ?? 0
+		for (title, reverse) in [("TWpP", 16), ("TDvP", 15)] where (title == "TWpP" ? 2 : 3) == style {
+			guard let settings = state[title, index], settings.count > reverse + 1, settings[reverse + 1] != 0 else { continue }
+			send(title, state.update(title, index: [index], length: settings.count) { $0[reverse] = $0[reverse] == 0 ? 1 : 0 })
+		}
 		if let styles = state["TrSS", index], styles.count >= 5 {
 			send("TrSS", state.update("TrSS", index: [index], length: 8) { $0[1] = styles[3]; $0[2] = styles[4] })
 		}
 		position(me, inTransition: false, remaining: rate(me), position: 0)
+	}
+
+	/// A stinger plays its media player's clip from the start (TStP: mix effect, media player, 1 being the first), and
+	/// cues it back to the start when it ends. RCPS: player, playing, loop, at beginning, clip frame (UInt16).
+	/// ponytail: the clip starts with the transition; preroll isn't taken off the front.
+	private func stinger(_ me: UInt8, play: Bool) {
+		let index = UInt64(me)
+		guard let styles = state["TrSS", index], styles.count >= 4, styles[play ? 3 : 1] == 4,
+			  let settings = state["TStP", index], settings.count >= 2, settings[1] >= 1 else { return }
+		let player = UInt64(settings[1] - 1)
+		guard state["MPCE", player].map({ $0.count >= 2 && $0[1] == 2 }) ?? false, let status = state["RCPS", player], status.count >= 6 else { return }
+		send("RCPS", state.update("RCPS", index: [player], length: status.count) {
+			$0[1] = play ? 1 : 0
+			$0[2] = 0
+			$0[3] = 1
+			$0.write(0, at: Slot(4, 2))
+		})
 	}
 
 	// MARK: Fade to black

@@ -8,7 +8,7 @@
 // Run with `swift run SimulatorCheck` while the app is NOT running (both use UDP 9910). Exits non-zero on failure.
 import Foundation
 import Atem
-import Simulation
+@testable import Simulation
 
 func check(_ condition: Bool, _ message: String) {
 	if !condition { print("FAIL:", message); exit(1) }
@@ -23,6 +23,8 @@ for model in SwitcherModel.all {
 	check(model.name.hasPrefix("ATEM ") && model.protocolVersion.hasPrefix("2.") && model.initialState.count > 1, "bad recording \(model.name) \(model.firmware)")
 	check(model.stateReplaysRecording, "\(model.name)'s state doesn't replay its recording byte for byte")
 }
+let commandProblems = everySettingsCommandProblems()
+check(commandProblems.isEmpty, "settings commands answered with messages no switcher sends:\n" + commandProblems.joined(separator: "\n"))
 let c8k = SwitcherModel.all.first { $0.name == "ATEM Constellation 8K" }
 check(c8k?.protocolVersion == "2.32", "Constellation 8K reports \(c8k?.protocolVersion ?? "nothing"), needs 2.32 for ATEM Software Control 11")
 
@@ -341,6 +343,17 @@ check(inTransition.count >= 8, "auto sent \(inTransition.count) in-transition po
 watcher.wait(1, "TrPs after auto: \(watcher.latest("TrPs")!)") { watcher.latest("TrPs").map { $0[1] == 0 && $0[4] == 0 && $0[5] == 0 } ?? false }
 check(autoSeconds > 0.25 && autoSeconds < 1.5, "10-frame auto took \(autoSeconds) s")
 
+// A 3-frame wipe with flip-flop on (CTWp: mask 0x201, mix effect, rate, …, flip-flop at 19) runs the other way each
+// time: TWpP's reverse (at 16) turns on after one auto and off after the next, leaving program where it was.
+watcher.send(Watcher.CTWp.self, [0x02, 0x01, 0, 3] + [UInt8](repeating: 0, count: 15) + [1])
+watcher.send(Watcher.CTTp.self, [1, 0, 2, 0])
+for reversed in [1, 0] as [UInt8] {
+	watcher.send(Watcher.DAut.self, [0, 0, 0, 0])
+	watcher.wait(5, "a flip-flop wipe left reverse at \(watcher.latest("TWpP").map { $0[16] } ?? 9)") { watcher.latest("TWpP").map { $0[16] == reversed } ?? false }
+	watcher.wait(5, "the flip-flop wipe never finished") { watcher.latest("TrPs").map { $0[1] == 0 } ?? false }
+}
+watcher.send(Watcher.CTTp.self, [1, 0, 0, 0])
+
 // Fade to black at 5 frames.
 watcher.send(Watcher.FtbC.self, [1, 0, 5, 0])
 watcher.send(Watcher.FtbA.self, [0, 0, 0, 0])
@@ -532,6 +545,17 @@ watcher.wait(5, "media player 1 never looped the clip") {
 	watcher.messages("RCPS").filter { $0[0] == 0 && $0[1] == 1 }.map { $0[5] }.drop { $0 != 2 }.contains(0)
 }
 watcher.send(Watcher.SCPS.self, [0x01, 0, 0, 0, 0, 0, 0, 0])
+// A stinger from media player 1 (CTSt: mask 0x41, mix effect, media player 1, clip duration 3 at 14) plays its clip
+// from the start, and the player is cued back to the start when the transition ends.
+watcher.send(Watcher.CTSt.self, [0, 0x41, 0, 1] + [UInt8](repeating: 0, count: 10) + [0, 3, 0, 0, 0, 0])
+watcher.send(Watcher.CTTp.self, [1, 0, 4, 0])
+let stingerFrom = watcher.messages("RCPS").count
+watcher.send(Watcher.DAut.self, [0, 0, 0, 0])
+watcher.wait(5, "the stinger never played media player 1") { watcher.messages("RCPS").dropFirst(stingerFrom).contains { $0[0] == 0 && $0[1] == 1 } }
+watcher.wait(5, "media player 1 wasn't cued back after the stinger") {
+	watcher.latest("TrPs").map { $0[1] == 0 } ?? false && watcher.messages("RCPS").last { $0[0] == 0 }.map { $0[1] == 0 && $0[3] == 1 && $0[5] == 0 } ?? false
+}
+watcher.send(Watcher.CTTp.self, [1, 0, 0, 0])
 
 // The media pool split gives clip 1 50 frames: frame 51 is refused (FTDE: transfer, error 2), and shrinking clip 1 to 2
 // frames clears its 3.
@@ -602,5 +626,5 @@ watcher.wait(5, "the picture never had the sampled chroma key") {
 		&& chroma.apply(red: 0.8, green: 0.6, blue: 0.5).alpha > 0.99 && chroma.apply(red: 0.5, green: 0.5, blue: 0.5).alpha > 0.99
 }
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s); clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, and new controllers get the current state")
 exit(0)

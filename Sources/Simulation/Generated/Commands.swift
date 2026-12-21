@@ -182,11 +182,11 @@ extension SettingCommand {
 		// src/commands/MixEffects/Transition/TransitionDVECommand.ts
 		SettingCommand("CTDv", state: "TDvP", protocols: 0x00000000 ..< 0xffffffff, mask: Slot(0, 2),
 			index: [Pair(set: 2, state: 0, size: 1)],
-			fields: [Field(bit: 1, set: Slot(3, 1), state: Slot(1, 1)), Field(bit: 2, set: Slot(4, 1), state: Slot(2, 1)), Field(bit: 4, set: Slot(5, 1), state: Slot(3, 1)), Field(bit: 8, set: Slot(6, 2), state: Slot(4, 1)), Field(bit: 16, set: Slot(8, 2), state: Slot(6, 1)), Field(bit: 32, set: Slot(10, 1), state: Slot(8, 1)), Field(bit: 64, set: Slot(11, 1), state: Slot(9, 1)), Field(bit: 128, set: Slot(12, 2), state: Slot(10, 2)), Field(bit: 256, set: Slot(14, 2), state: Slot(12, 2)), Field(bit: 512, set: Slot(16, 1), state: Slot(14, 1)), Field(bit: 1024, set: Slot(17, 1), state: Slot(15, 1)), Field(bit: 2048, set: Slot(18, 1), state: Slot(16, 1))]),
+			fields: [Field(bit: 1, set: Slot(3, 1), state: Slot(1, 1)), Field(bit: 2, set: Slot(4, 1), state: Slot(2, 1)), Field(bit: 4, set: Slot(5, 1), state: Slot(3, 1)), Field(bit: 8, set: Slot(6, 2), state: Slot(4, 2)), Field(bit: 16, set: Slot(8, 2), state: Slot(6, 2)), Field(bit: 32, set: Slot(10, 1), state: Slot(8, 1)), Field(bit: 64, set: Slot(11, 1), state: Slot(9, 1)), Field(bit: 128, set: Slot(12, 2), state: Slot(10, 2)), Field(bit: 256, set: Slot(14, 2), state: Slot(12, 2)), Field(bit: 512, set: Slot(16, 1), state: Slot(14, 1)), Field(bit: 1024, set: Slot(17, 1), state: Slot(15, 1)), Field(bit: 2048, set: Slot(18, 1), state: Slot(16, 1))]),
 		// src/commands/MixEffects/Transition/TransitionDipCommand.ts
 		SettingCommand("CTDp", state: "TDpP", protocols: 0x00000000 ..< 0xffffffff, mask: Slot(0, 1),
 			index: [Pair(set: 1, state: 0, size: 1)],
-			fields: [Field(bit: 1, set: Slot(2, 1), state: Slot(1, 1)), Field(bit: 2, set: Slot(4, 2), state: Slot(2, 1))]),
+			fields: [Field(bit: 1, set: Slot(2, 1), state: Slot(1, 1)), Field(bit: 2, set: Slot(4, 2), state: Slot(2, 2))]),
 		// src/commands/MixEffects/Transition/TransitionMixCommand.ts
 		SettingCommand("CTMx", state: "TMxP", protocols: 0x00000000 ..< 0xffffffff, mask: nil,
 			index: [Pair(set: 0, state: 0, size: 1)],

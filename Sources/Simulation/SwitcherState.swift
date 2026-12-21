@@ -46,10 +46,19 @@ final class SwitcherState {
 
 	/// Titles whose index fields don't tell their recorded messages apart: these stay exactly as recorded.
 	private var ambiguous = Set<String>()
+	/// Every title in the recording.
+	private var titles = Set<String>()
+	/// The longest length each title has in any recording.
+	static let recordedLengths: [String: Int] = SwitcherModel.all.reduce(into: [:]) { lengths, model in
+		for command in SwitcherModel.commands(in: model.initialState) {
+			lengths[command.title] = max(lengths[command.title] ?? 0, command.data.count)
+		}
+	}
 
 	init(recording: [[UInt8]], protocolVersion: UInt32) {
 		(self.recording, self.protocolVersion) = (recording, protocolVersion)
 		for command in SwitcherModel.commands(in: recording) {
+			titles.insert(command.title)
 			let data = Array(recording[command.packet][command.data])
 			guard let key = key(command.title, data) else { continue }
 			if let earlier = messages[key], earlier != data { ambiguous.insert(command.title) }
@@ -131,6 +140,10 @@ final class SwitcherState {
 	func apply(_ command: SettingCommand, _ data: [UInt8]) -> [UInt8]? {
 		let needed = ([command.mask].compactMap { $0 } + command.fields.map(\.set)).map(\.end).max() ?? 0
 		guard data.count >= needed, command.index.allSatisfy({ $0.set + $0.size <= data.count }) else { return nil }
+		// A message the recording lacks is only made at a length a real switcher sends it: ASC drops the connection on
+		// a short one. (Recordings aren't complete: the Mini Extremes' have SuperSource but no SSBd.)
+		let missingLength = titles.contains(command.state) ? nil : Self.recordedLengths[command.state]
+		guard titles.contains(command.state) || missingLength != nil else { return nil }
 		let mask = command.mask.map { data.integer(at: $0) } ?? .max
 		// The state's index, in its own order, from the command's index fields.
 		var index = [UInt64]()
@@ -138,7 +151,7 @@ final class SwitcherState {
 			guard let pair = command.index.first(where: { $0.state == slot.offset }) else { return nil }
 			index.append(data.integer(at: Slot(pair.set, pair.size)))
 		}
-		let length = ((command.fields.map(\.state.end).max() ?? 0) + 3) / 4 * 4
+		let length = missingLength ?? ((command.fields.map(\.state.end).max() ?? 0) + 3) / 4 * 4
 		return update(command.state, index: index, length: length) { message in
 			for field in command.fields where (field.bit.map { mask & $0 != 0 } ?? true) && field.state.end <= message.count {
 				if field.set.size == field.state.size {

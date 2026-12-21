@@ -78,6 +78,9 @@ final class Watcher {
 	enum CTTp: Title { static let title = Message.Title(string: "CTTp") }
 	enum CPvI: Title { static let title = Message.Title(string: "CPvI") }
 	enum DCut: Title { static let title = Message.Title(string: "DCut") }
+	enum CTWp: Title { static let title = Message.Title(string: "CTWp") }
+	enum TWpP: Title { static let title = Message.Title(string: "TWpP") }
+	enum CTSt: Title { static let title = Message.Title(string: "CTSt") }
 	enum DAut: Title { static let title = Message.Title(string: "DAut") }
 	enum FtbC: Title { static let title = Message.Title(string: "FtbC") }
 	enum FtbA: Title { static let title = Message.Title(string: "FtbA") }
@@ -131,7 +134,7 @@ final class Watcher {
 			record(FMLv.self, switcher); record(FDLv.self, switcher); record(FASP.self, switcher); record(MPfe.self, switcher); record(CCdP.self, switcher); record(MPCS.self, switcher); record(RCPS.self, switcher)
 			record(KBfT.self, switcher); record(KeBP.self, switcher); record(FEna.self, switcher); record(FMAO.self, switcher); record(FIEP.self, switcher); record(auSE.self, switcher); record(auSS.self, switcher); record(FTDE.self, switcher)
 			record(RXSS.self, switcher); record(RXCP.self, switcher); record(KACC.self, switcher)
-			record(LdPr.self, switcher); record(FMMT.self, switcher); record(TlMe.self, switcher)
+			record(LdPr.self, switcher); record(TWpP.self, switcher); record(FMMT.self, switcher); record(TlMe.self, switcher)
 		}
 	}
 

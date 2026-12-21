@@ -9,8 +9,8 @@ public struct SwitcherPicture {
 	public var names = [UInt16: (long: String, short: String)]()
 	/// Program and preview sources by mix effect.
 	public var program = [Int: UInt16](), preview = [Int: UInt16]()
-	/// Mix effects in a transition: how far it has gone (0 … 1) and its style (0 mix, 1 dip, 2 wipe, 3 DVE, 4 stinger).
-	public var transitions = [Int: (position: Double, style: UInt8)]()
+	/// Mix effects in a transition, with how far it has gone and how it looks.
+	public var transitions = [Int: Transition]()
 	/// How black each mix effect's program is (0 … 1) from fade to black.
 	public var fadeToBlack = [Int: Double]()
 	/// The source each aux output shows, by aux index.
@@ -28,7 +28,11 @@ public struct SwitcherPicture {
 	/// a DVE or pattern key sits: centre in screen units (x ±16, y ±9, up positive) and size (1 is full screen).
 	public struct Key {
 		public var type: UInt8, fill: UInt16, cut: UInt16, onAir: Bool
+		/// A DVE key's box.
 		public var x = 0.0, y = 0.0, width = 1.0, height = 1.0
+		/// How a luma key cuts its fill, and a pattern key's pattern.
+		public var luma = LumaKey()
+		public var pattern: Pattern?
 		/// The area a luma, chroma or pattern key shows through, when its mask is on.
 		public var mask: Mask?
 		/// How much of a DVE key's box is cut off at each edge (0 … 1), when its mask is on, and its border.
@@ -55,13 +59,16 @@ public struct SwitcherPicture {
 	/// The keyers the next transition takes on or off (bit n is keyer n), by mix effect, for what preview shows.
 	public var nextKeys = [Int: UInt8]()
 	/// A downstream keyer: fill and key sources and how much it's on (0 … 1, part way during its transition).
-	public struct DownstreamKey { public var fill: UInt16, cut: UInt16, amount: Double, mask: Mask? = nil }
+	public struct DownstreamKey { public var fill: UInt16, cut: UInt16, amount: Double, mask: Mask? = nil, luma = LumaKey() }
 	public var downstreamKeys = [DownstreamKey]()
 	/// A SuperSource box: source, centre in screen units (x ±16, y ±9, up positive) and size (1 is full screen).
 	public struct Box { public var source: UInt16, x: Double, y: Double, size: Double, crop: Crop? = nil }
-	/// SuperSources by index: art fill, whether art is in front of the boxes, the enabled boxes in order, and the boxes'
-	/// border when it's on.
-	public var superSources = [Int: (art: UInt16, artInFront: Bool, boxes: [Box], border: Border?)]()
+	/// A SuperSource: art fill and key, whether art is in front of the boxes (keyed) or behind them, the enabled boxes in
+	/// order, and the boxes' border when it's on.
+	public struct SuperSource {
+		public var art: UInt16, artCut: UInt16, artInFront: Bool, artKey: LumaKey, boxes: [Box], border: Border?
+	}
+	public var superSources = [Int: SuperSource]()
 
 	public init() {}
 
@@ -76,10 +83,9 @@ public struct SwitcherPicture {
 		// PrgI, PrvI: mix effect, -, source (UInt16).
 		for message in state.all("PrgI") where message.count >= 4 { picture.program[Int(message[0])] = UInt16(message.integer(at: Slot(2, 2))) }
 		for message in state.all("PrvI") where message.count >= 4 { picture.preview[Int(message[0])] = UInt16(message.integer(at: Slot(2, 2))) }
-		// TrPs: mix effect, in transition, remaining, -, position (UInt16, 0 … 10000). TrSS: mix effect, style.
+		// TrPs: mix effect, in transition, remaining, -, position (UInt16, 0 … 10000).
 		for message in state.all("TrPs") where message.count >= 6 && message[1] != 0 {
-			let me = message[0]
-			picture.transitions[Int(me)] = (Double(message.integer(at: Slot(4, 2))) / 10000, state["TrSS", UInt64(me)]?[1] ?? 0)
+			picture.transitions[Int(message[0])] = Transition(state, me: UInt64(message[0]), position: Double(message.integer(at: Slot(4, 2))) / 10000)
 		}
 		// FtbS: mix effect, fully black, in transition, remaining frames. FtbP: mix effect, rate.
 		for message in state.all("FtbS") where message.count >= 4 {
@@ -138,13 +144,12 @@ public struct SwitcherPicture {
 					key.border = Self.border(dve, widths: 28, opacity: Double(min(100, dve[36])) / 100, colour: 38)
 				}
 			}
-			// KePt: mix effect, keyer, style, -, size, symmetry, softness, position x, y (UInt16, 0 … 10000).
-			if key.type == 2, let pattern = state["KePt", UInt64(me), UInt64(keyer)], pattern.count >= 14 {
-				key.width = Double(pattern.integer(at: Slot(4, 2))) / 10000
-				key.height = key.width
-				key.x = (Double(pattern.integer(at: Slot(10, 2))) / 10000 - 0.5) * 32
-				key.y = (0.5 - Double(pattern.integer(at: Slot(12, 2))) / 10000) * 18
+			// KePt: mix effect, keyer, style, -, size, symmetry, softness, position x, y (UInt16, 0 … 10000), invert.
+			if key.type == 2, let pattern = state["KePt", UInt64(me), UInt64(keyer)], pattern.count >= 15 {
+				key.pattern = Pattern(pattern, style: 2, size: 4, symmetry: 6, softness: 8, x: 10, y: 12, invert: 14)
 			}
+			// KeLm: mix effect, keyer, pre-multiplied, -, clip, gain (0 … 1000), invert.
+			if key.type == 0, let luma = state["KeLm", UInt64(me), UInt64(keyer)], luma.count >= 9 { key.luma = LumaKey(luma, preMultiplied: 2, clip: 4) }
 			if key.type == 1 { Self.addChroma(to: &key, state, [UInt64(me), UInt64(keyer)]) }
 			keys[Int(me), default: []].append(key)
 		}
@@ -164,9 +169,10 @@ public struct SwitcherPicture {
 			let properties = state["DskP", keyer] ?? []
 			let mask = properties.count >= 18 && properties[9] != 0 ? Self.mask(properties, at: 10) : nil
 			downstreamKeys.append(DownstreamKey(fill: UInt16(sources.integer(at: Slot(2, 2))), cut: UInt16(sources.integer(at: Slot(4, 2))),
-			                                    amount: amount, mask: mask))
+			                                    amount: amount, mask: mask, luma: properties.count >= 9 ? LumaKey(properties, preMultiplied: 3, clip: 4) : LumaKey()))
 		}
-		// SSrc: SuperSource, -, art fill, art key (UInt16), art option (0 behind, 1 in front).
+		// SSrc: SuperSource, -, art fill, art key (UInt16), art option (0 behind, 1 in front), pre-multiplied, clip, gain
+		// (0 … 1000), invert.
 		for properties in state.all("SSrc") where properties.count >= 7 {
 			let id = Int(properties[0])
 			// SSBP: SuperSource, box, enabled, -, source (UInt16), x, y (Int16, 100 is one unit), size (UInt16, 1000 is full),
@@ -179,7 +185,9 @@ public struct SwitcherPicture {
 			// SSBd: SuperSource, border on, bevel, -, outer and inner width (UInt16, 100 is one unit), softness …, hue,
 			// saturation, luma at 12.
 			let border = state["SSBd", UInt64(id)].flatMap { $0.count >= 18 && $0[1] != 0 ? Self.border($0, widths: 4, opacity: 1, colour: 12) : nil }
-			superSources[id] = (UInt16(properties.integer(at: Slot(2, 2))), properties[6] != 0, boxes, border)
+			superSources[id] = SuperSource(art: UInt16(properties.integer(at: Slot(2, 2))), artCut: UInt16(properties.integer(at: Slot(4, 2))),
+			                               artInFront: properties[6] != 0, artKey: properties.count >= 13 ? LumaKey(properties, preMultiplied: 7, clip: 8) : LumaKey(),
+			                               boxes: boxes, border: border)
 		}
 	}
 }

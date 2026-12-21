@@ -23,7 +23,7 @@ VERSIONS = {  # atem-connection's ProtocolVersion, as 0xMMMMmmmm
 WRITE = re.compile(r"buffer\.write(?:U?[Ii]nt|Uint|BigInt|BigUInt)(8|16|32|64)(?:BE)?\((.*),\s*(\d+)\)\s*$")
 WRITE_STRING = re.compile(r"buffer\.write\(this\.properties\.(\w+)[^,]*,\s*(\d+),\s*(\d+)")
 READ_FIELD = re.compile(r"^\s*(\w+):.*?rawCommand\.read(?:U?[Ii]nt|Uint|BigInt|BigUInt)(8|16|32|64)(?:BE)?\((\d+)\)")
-READ_BYTE_PAIR = re.compile(r"^\s*(\w+):\s*\(rawCommand\.readUInt8\((\d+)\)\s*<<\s*8\)\s*\|\s*rawCommand\.readUInt8\(\d+\)")
+READ_BYTE_PAIR = re.compile(r"^\s*(\w+):\s*\(rawCommand\.readUInt8\((\d+)\)\s*<<\s*8\)\s*\|\s*\(?rawCommand\.readUInt8\(\d+\)")
 READ_STRING = re.compile(r"^\s*(\w+):\s*(?:Util\.)?bufToNullTerminatedString\(rawCommand,\s*(\d+),\s*(\d+)\)")
 # Handled by hand in Sources/Simulation: data transfers, multiview, and commands that start a behaviour.
 HAND_WRITTEN = {"FTDa", "LOCK", "CMvP", "CMvI", "CMvO", "SaMw", "StMw", "VuMo", "MvBC", "VuMS", "CTPs", "Time"}

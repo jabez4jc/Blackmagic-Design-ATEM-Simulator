@@ -86,7 +86,7 @@ struct MultiviewPainter {
 	// MARK: Feeds
 
 	/// Draws what `source` carries. `depth` stops routing loops (an aux showing itself …).
-	private func draw(_ source: UInt16, in rect: CGRect, context: inout GraphicsContext, depth: Int = 0) {
+	func draw(_ source: UInt16, in rect: CGRect, context: inout GraphicsContext, depth: Int = 0) {
 		guard depth < 4 else { return }
 		switch source {
 		case 10010 ... 10049 where source % 10 <= 1:
@@ -121,29 +121,20 @@ struct MultiviewPainter {
 		}
 	}
 
-	/// Program: the background (with the preview coming in during a transition: a wipe sweeps across, the others mix),
-	/// the upstream keys on air, then on the first mix effect the downstream keys unless it's a clean feed, then fade to black.
+	/// Program: the background (going to preview during a transition that takes it), the upstream keys on air (those the
+	/// transition takes on or off fading with it), then on the first mix effect the downstream keys unless it's a clean
+	/// feed, then fade to black. A preview transition runs on preview instead.
 	private func drawProgram(_ me: Int, in rect: CGRect, context: inout GraphicsContext, depth: Int, clean: Bool = false) {
 		guard let program = picture.program[me] else { return }
-		draw(program, in: rect, context: &context, depth: depth + 1)
-		if let transition = picture.transitions[me], let preview = picture.preview[me] {
-			var incoming = context
-			if transition.style == 2 {
-				incoming.clip(to: Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width * transition.position, height: rect.height)))
-			} else {
-				incoming.opacity = transition.position
-			}
-			draw(preview, in: rect, context: &incoming, depth: depth + 1)
-		}
-		for key in picture.keys[me] ?? [] where key.onAir {
-			drawKey(key, in: rect, context: &context, depth: depth)
-		}
+		let transition = picture.transitions[me].flatMap { $0.previewOnly ? nil : $0 }
+		drawBackground(program, transition: transition, me: me, in: rect, context: &context, depth: depth)
+		drawKeys(me, transition: transition, in: rect, context: &context, depth: depth)
 		if me == 0, !clean {
 			for key in picture.downstreamKeys where key.amount > 0 {
 				var layer = context
 				layer.opacity = key.amount
 				if let mask = key.mask { layer.clip(to: Path(area(mask, in: rect))) }
-				drawKeyed(key.fill, in: rect, context: &layer, depth: depth)
+				drawKeyed(key.fill, cut: key.cut, key: key.luma, in: rect, context: &layer, depth: depth)
 			}
 		}
 		if let black = picture.fadeToBlack[me], black > 0 {
@@ -151,9 +142,33 @@ struct MultiviewPainter {
 		}
 	}
 
-	/// Preview: its background with the keys that will be on air after the next transition.
+	private func drawBackground(_ program: UInt16, transition: SwitcherPicture.Transition?, me: Int, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
+		if let transition, transition.selection & 1 != 0, let preview = picture.preview[me] {
+			drawTransition(transition, from: program, to: preview, in: rect, context: &context, depth: depth + 1)
+		} else {
+			draw(program, in: rect, context: &context, depth: depth + 1)
+		}
+	}
+
+	private func drawKeys(_ me: Int, transition: SwitcherPicture.Transition?, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
+		for (keyer, key) in (picture.keys[me] ?? []).enumerated() {
+			let moving = transition.map { $0.selection & (2 << keyer) != 0 } ?? false
+			guard key.onAir || moving else { continue }
+			var layer = context
+			// ponytail: keys fade with every transition style, where a switcher wipes or stings them like the background.
+			if moving, let transition { layer.opacity = key.onAir ? 1 - transition.position : transition.position }
+			drawKey(key, in: rect, context: &layer, depth: depth)
+		}
+	}
+
+	/// Preview: its background with the keys that will be on air after the next transition, or a preview transition
+	/// running.
 	private func drawPreview(_ me: Int, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
 		guard let preview = picture.preview[me] else { return }
+		if let transition = picture.transitions[me], transition.previewOnly, let program = picture.program[me] {
+			drawBackground(program, transition: transition, me: me, in: rect, context: &context, depth: depth)
+			return drawKeys(me, transition: transition, in: rect, context: &context, depth: depth)
+		}
 		draw(preview, in: rect, context: &context, depth: depth + 1)
 		let next = picture.nextKeys[me] ?? 0
 		for (keyer, key) in (picture.keys[me] ?? []).enumerated() where key.previewed || key.onAir != (next & (1 << keyer) != 0) {
@@ -186,20 +201,20 @@ struct MultiviewPainter {
 				context.stroke(Path(visible), with: .color(.white.opacity(0.8)), lineWidth: max(1, rect.width / 400))
 			}
 		case 2:
-			masked.clip(to: Path(ellipseIn: place(x: key.x, y: key.y, width: key.width, height: key.width * 16 / 9, in: rect)))
+			if let pattern = key.pattern { clip(&masked, to: pattern, in: rect) }
 			draw(key.fill, in: rect, context: &masked, depth: depth + 1)
 		default:
 			if key.type == 1, let chroma = key.chroma {
 				guard let keyed = raster(key.fill, depth: depth + 1).flatMap({ chroma.keyed($0) }) else { return }
 				masked.draw(Image(decorative: keyed, scale: 1), in: rect)
 			} else {
-				drawKeyed(key.fill, in: rect, context: &masked, depth: depth)
+				drawKeyed(key.fill, cut: key.cut, key: key.luma, in: rect, context: &masked, depth: depth)
 			}
 		}
 	}
 
 	/// What `source` carries as an image, for keying and sampling.
-	private func raster(_ source: UInt16, depth: Int = 0) -> CGImage? {
+	func raster(_ source: UInt16, depth: Int = 0) -> CGImage? {
 		MainActor.assumeIsolated {
 			let renderer = ImageRenderer(content: Canvas { context, size in draw(source, in: CGRect(origin: .zero, size: size), context: &context, depth: depth) }
 				.frame(width: 640, height: 360))
@@ -254,26 +269,13 @@ struct MultiviewPainter {
 		context.fill(ring, with: .color(colour), style: FillStyle(eoFill: true))
 	}
 
-	/// A keyed fill: a still uploaded to the simulator shows through its own transparency. Test pictures have no key
-	/// signal, so any other fill shows as a lower-third band.
-	private func drawKeyed(_ fill: UInt16, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
-		if (3010 ... 3049).contains(fill), fill % 10 == 0, let slot = picture.mediaPlayerStills[Int(fill - 3010) / 10], stills[UInt16(slot)] != nil {
-			drawStill(UInt16(slot), in: rect, context: &context, background: false)
-		} else {
-			var band = context
-			let bar = CGRect(x: rect.minX + rect.width * 0.06, y: rect.minY + rect.height * 0.72, width: rect.width * 0.6, height: rect.height * 0.14)
-			band.clip(to: Path(bar))
-			draw(fill, in: rect, context: &band, depth: depth + 1)
-		}
-	}
-
 	/// A rectangle from a centre in screen units (x ±16, y ±9, up positive) and a size where 1 is the whole picture.
 	private func place(x: Double, y: Double, width: Double, height: Double, in rect: CGRect) -> CGRect {
 		let (w, h) = (rect.width * width, rect.height * height)
 		return CGRect(x: rect.midX + x / 16 * rect.width / 2 - w / 2, y: rect.midY - y / 9 * rect.height / 2 - h / 2, width: w, height: h)
 	}
 
-	/// SuperSource: its art behind (or in front of) the boxes, each box showing its source.
+	/// SuperSource: its art behind the boxes, or keyed in front of them, each box showing its source.
 	private func drawSuperSource(_ id: Int, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
 		guard let superSource = picture.superSources[id] else { return panel("SuperSource \(id + 1)", in: rect, context: &context) }
 		if !superSource.artInFront { draw(superSource.art, in: rect, context: &context, depth: depth + 1) } else { context.fill(Path(rect), with: .color(.black)) }
@@ -285,7 +287,7 @@ struct MultiviewPainter {
 			draw(box.source, in: frame, context: &layer, depth: depth + 1)
 			if let border = superSource.border { drawBorder(border, around: visible, height: rect.height, context: &context) }
 		}
-		if superSource.artInFront { drawKeyed(superSource.art, in: rect, context: &context, depth: depth) }
+		if superSource.artInFront { drawKeyed(superSource.art, cut: superSource.artCut, key: superSource.artKey, in: rect, context: &context, depth: depth) }
 	}
 
 	/// A moving test picture in a colour of its own, with the source's short name.
@@ -322,8 +324,13 @@ struct MultiviewPainter {
 			let scale = min(rect.width / image.size.width, rect.height / image.size.height)
 			let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
 			context.draw(Image(nsImage: image).resizable(), in: CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
-		} else if !key, let slot = picture.mediaPlayerStills[player], stills[UInt16(slot)] != nil {
-			drawStill(UInt16(slot), in: rect, context: &context, background: true)
+		} else if let slot = picture.mediaPlayerStills[player], stills[UInt16(slot)] != nil {
+			if !key { return drawStill(UInt16(slot), in: rect, context: &context, background: true) }
+			// The key output: the still's transparency, white where it's opaque.
+			context.fill(Path(rect), with: .color(.black))
+			var alpha = context
+			alpha.clipToLayer { drawStill(UInt16(slot), in: rect, context: &$0, background: false) }
+			alpha.fill(Path(rect), with: .color(.white))
 		} else {
 			let still = picture.mediaPlayerClips[player].map { " · clip \($0.clip + 1)" } ?? picture.mediaPlayerStills[player].map { " · still \($0 + 1)" } ?? ""
 			panel("MP\(player + 1)\(key ? " key" : "")\(still)", in: rect, context: &context)
@@ -331,7 +338,7 @@ struct MultiviewPainter {
 	}
 
 	/// A still uploaded to the simulator, fitted into `rect`, on black or (for a key) over what's beneath.
-	private func drawStill(_ slot: UInt16, in rect: CGRect, context: inout GraphicsContext, background: Bool) {
+	func drawStill(_ slot: UInt16, in rect: CGRect, context: inout GraphicsContext, background: Bool) {
 		guard let still = stills[slot] else { return }
 		if background { context.fill(Path(rect), with: .color(.black)) }
 		let scale = min(rect.width / Double(still.width), rect.height / Double(still.height))
