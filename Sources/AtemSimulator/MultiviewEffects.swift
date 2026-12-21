@@ -114,12 +114,17 @@ extension MultiviewPainter {
 			draw(to, in: rect, context: &incoming, depth: depth)
 		case 3 where transition.effect < 32:
 			drawDVE(transition, from: from, to: to, in: rect, context: &context, depth: depth)
+		case 3 where transition.effect <= 34:
+			draw(from, in: rect, context: &context, depth: depth)
+			var incoming = context
+			incoming.clip(to: graphicWipe(transition, in: rect))
+			draw(to, in: rect, context: &incoming, depth: depth)
 		case 4:
 			draw(from, in: rect, context: &context, depth: depth)
 			var cut = context
 			cut.opacity = stingerCut(transition)
 			draw(to, in: rect, context: &cut, depth: depth)
-		default:  // mix, and DVE graphics
+		default:  // mix
 			draw(from, in: rect, context: &context, depth: depth)
 			var incoming = context
 			incoming.opacity = p
@@ -141,7 +146,7 @@ extension MultiviewPainter {
 	}
 
 	/// A key the transition takes on (`on`) or off goes with the background: it wipes with the wipe, cuts at a stinger's
-	/// trigger point, comes in after (or goes before) a dip's midpoint, and mixes otherwise.
+	/// trigger point, comes in after (or goes before) a dip's midpoint, sweeps with a DVE graphic, and mixes otherwise.
 	/// ponytail: DVE transitions mix the keys rather than moving them.
 	func transitionKey(_ context: inout GraphicsContext, _ transition: SwitcherPicture.Transition, on: Bool, in rect: CGRect) {
 		let p = transition.position
@@ -154,7 +159,58 @@ extension MultiviewPainter {
 		case 4:
 			let cut = stingerCut(transition)
 			context.opacity = on ? cut : 1 - cut
+		case 3 where (32 ... 34).contains(transition.effect):
+			let sweep = graphicWipe(transition, in: rect)
+			if on {
+				context.clip(to: sweep)
+			} else {
+				var rest = Path(rect)
+				rest.addPath(sweep)
+				context.clip(to: rest, style: FillStyle(eoFill: true))
+			}
 		default: context.opacity = on ? p : 1 - p
+		}
+	}
+
+	/// Where the new picture shows during a DVE graphic effect: a spin sweeps round from twelve o'clock (clockwise or
+	/// not), a logo wipe sweeps across from the left (from the right backwards).
+	private func graphicWipe(_ transition: SwitcherPicture.Transition, in rect: CGRect) -> Path {
+		let p = transition.position
+		if transition.effect == 34 {
+			let edge = rect.width * (transition.reverse ? 1 - p : p)
+			return Path(transition.reverse ? CGRect(x: rect.minX + edge, y: rect.minY, width: rect.width - edge, height: rect.height)
+			                               : CGRect(x: rect.minX, y: rect.minY, width: edge, height: rect.height))
+		}
+		let clockwise = (transition.effect == 32) != transition.reverse
+		let radius = (rect.width * rect.width + rect.height * rect.height).squareRoot()
+		let centre = CGPoint(x: rect.midX, y: rect.midY)
+		return Path { path in
+			path.move(to: centre)
+			path.addArc(center: centre, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(-90 + (clockwise ? 360 : -360) * p), clockwise: !clockwise)
+			path.closeSubpath()
+		}
+	}
+
+	/// A DVE graphic effect's graphic: on the logo wipe's edge, or spinning in the middle, a third of the picture high.
+	private func drawGraphic(_ transition: SwitcherPicture.Transition, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
+		let p = transition.position, side = rect.height / 3
+		var layer = context
+		if transition.effect == 34 {
+			let x = rect.minX + rect.width * (transition.reverse ? 1 - p : p)
+			layer.translateBy(x: x - rect.midX, y: 0)
+		} else {
+			let turn = ((transition.effect == 32) != transition.reverse ? 360.0 : -360) * p
+			layer.translateBy(x: rect.midX, y: rect.midY)
+			layer.rotate(by: .degrees(turn))
+			layer.translateBy(x: -rect.midX, y: -rect.midY)
+		}
+		// The graphic is the whole picture's fill and key, scaled into a box in the middle.
+		let box = CGRect(x: rect.midX - side * 8 / 9, y: rect.midY - side / 2, width: side * 16 / 9, height: side)
+		layer.clip(to: Path(box))
+		if transition.graphic.keyed {
+			drawKeyed(transition.graphic.fill, cut: transition.graphic.cut, key: transition.graphicKey, in: box, context: &layer, depth: depth)
+		} else {
+			draw(transition.graphic.fill, in: box, context: &layer, depth: depth)
 		}
 	}
 
@@ -165,6 +221,9 @@ extension MultiviewPainter {
 			var border = context
 			border.clip(to: path(wipeShape(transition), in: rect).strokedPath(StrokeStyle(lineWidth: transition.border * rect.height * 2)))
 			draw(transition.borderSource, in: rect, context: &border, depth: depth)
+		}
+		if transition.style == 3, (32 ... 34).contains(transition.effect), p > 0, p < 1 {
+			drawGraphic(transition, in: rect, context: &context, depth: depth)
 		}
 		if transition.style == 4 {
 			let elapsed = p * Double(transition.stinger.duration)

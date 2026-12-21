@@ -47,6 +47,9 @@ extension SwitcherPicture {
 		public var wipe: Pattern, border = 0.0, borderSource: UInt16 = 0
 		/// DVE: atem-connection's DVEEffect (0 … 7 swoosh, 8 … 15 spin, 16 … 23 squeeze, 24 … 31 push, 32 … 34 graphic).
 		public var effect: UInt8 = 0
+		/// DVE graphic effects: the graphic's fill and key sources, whether it's keyed (otherwise its fill shows whole) and how.
+		public var graphic: (fill: UInt16, cut: UInt16, keyed: Bool) = (0, 0, false)
+		public var graphicKey = LumaKey()
 		/// Wipe and DVE: run backwards.
 		public var reverse = false
 		/// Stinger: the media player whose clip plays, frames (preroll, clip duration, trigger point, mix rate) and its key.
@@ -73,7 +76,11 @@ extension SwitcherPicture {
 				reverse = wipe[16] != 0
 			}
 			// TDvP: mix effect, rate, logo rate, style, fill, key (UInt16), key on, pre-multiplied, clip, gain, invert, reverse.
-			if style == 3, let dve = state["TDvP", me], dve.count >= 16 { (effect, reverse) = (dve[3], dve[15] != 0) }
+			if style == 3, let dve = state["TDvP", me], dve.count >= 16 {
+				(effect, reverse) = (dve[3], dve[15] != 0)
+				graphic = (UInt16(dve.integer(at: Slot(4, 2))), UInt16(dve.integer(at: Slot(6, 2))), dve[8] != 0)
+				graphicKey = LumaKey(dve, preMultiplied: 9, clip: 10)
+			}
 			// TStP: mix effect, media player (1 is the first), pre-multiplied, -, clip, gain, invert, -, preroll, clip duration, trigger point,
 			// mix rate (UInt16 frames).
 			if let stinger = state["TStP", me], stinger.count >= 18 {
