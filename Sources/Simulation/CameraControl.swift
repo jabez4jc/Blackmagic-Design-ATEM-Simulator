@@ -32,8 +32,12 @@ func simulateCameraControl(_ controllers: SwitcherConnections, state: SwitcherSt
 				values.write(UInt64(bitPattern: max(-limit - 1, min(limit, sum))), at: Slot(i * size, size))
 			}
 		}
-		let message = [command[0], command[1], command[2], type] + command[6 ..< 14] + [old.map { $0[12] } ?? 0, 0, 0, 0]
-			+ values + [UInt8](repeating: 0, count: (8 - values.count % 8) % 8)
+		// Built in steps: as one expression it's too much for the type checker of older compilers.
+		var message: [UInt8] = [command[0], command[1], command[2], type]
+		message += command[6 ..< 14]
+		message += [old.map { $0[12] } ?? 0, 0, 0, 0]
+		message += values
+		message += [UInt8](repeating: 0, count: (8 - values.count % 8) % 8)
 		controllers.send(title: "CCdP", data: state.update("CCdP", index: index, length: message.count) { $0 = message })
 		onChange()
 	}

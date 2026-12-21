@@ -27,7 +27,8 @@ public struct SwitcherModel: Identifiable, Hashable {
 	private static let resources = Bundle.main.url(forResource: "AtemSimulator_Simulation", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? Bundle.module
 
 	public static let all: [SwitcherModel] = {
-		let urls = resources.urls(forResourcesWithExtension: "data", subdirectory: "Recordings") ?? []
+		// Paths rather than URLs: off Apple platforms `urls(forResourcesWithExtension:subdirectory:)` returns NSURLs.
+		let urls = resources.paths(forResourcesOfType: "data", inDirectory: "Recordings").map(URL.init(fileURLWithPath:))
 		return urls.compactMap { try? SwitcherModel(recording: $0) }.sorted { $0.name < $1.name }
 	}()
 

@@ -144,7 +144,7 @@ public class Controller {
 
 	func connect() {
 		let channel = DatagramBootstrap(group: eventLoop)
-			.channelOption(ChannelOptions.socket(SocketOptionLevel(SOL_SOCKET), SO_REUSEADDR), value: 1)
+			.channelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
 			.channelInitializer {
 				$0.pipeline.addHandler(self.handler)
 			}

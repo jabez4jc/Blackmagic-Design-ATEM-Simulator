@@ -25,3 +25,4 @@ Local changes:
 - **Current state on connect.** `SwitcherConnections.sendOnConnect(_:)` supplies the message payloads sent to each controller that connects, in place of the fixed initial state.
 
 Drop this folder and go back to the upstream package once a release includes equivalent fixes.
+- **Windows.** `Switcher.swift` and `Controller.swift` set `SO_REUSEADDR` with SwiftNIO's portable `ChannelOptions.socketOption(.so_reuseaddr)`; the `SOL_SOCKET` and `SO_REUSEADDR` constants don't exist on Windows.
