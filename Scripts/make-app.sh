@@ -1,13 +1,13 @@
 #!/bin/bash
 # Builds "ATEM Simulator.app" (universal: Apple Silicon and Intel) and a zip of it in dist/.
 #
-#     Scripts/make-app.sh [version]        version defaults to 1.3.0
+#     Scripts/make-app.sh [version]        version defaults to 1.3.1
 #
 # The app is signed ad hoc, not with an Apple Developer ID, so it isn't notarized: macOS asks users to confirm the
 # first launch (see "Download" in the Readme). Needs only the Xcode Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version="${1:-1.3.0}"
+version="${1:-1.3.1}"
 app="dist/ATEM Simulator.app"
 
 # One build for each architecture, joined with lipo: SwiftPM's --arch with two architectures needs Xcode's xcbuild.
