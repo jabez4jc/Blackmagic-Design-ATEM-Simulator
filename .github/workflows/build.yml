@@ -1,0 +1,67 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift run SimulatorCheck
+
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift run SimulatorCheck
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: compnerd/gha-setup-swift@main
+        with:
+          branch: swift-6.2-release
+          tag: 6.2-RELEASE
+      - run: swift build
+      - run: swift run SimulatorCheck
+      - name: Package
+        shell: pwsh
+        run: |
+          swift build -c release --product AtemSimulatorHeadless
+          $bin = swift build -c release --show-bin-path
+          $out = "ATEM-Simulator-Windows"
+          New-Item -ItemType Directory $out | Out-Null
+          Copy-Item "$bin\AtemSimulatorHeadless.exe" "$out\ATEM Simulator.exe"
+          Copy-Item "$bin\*.resources" $out -Recurse
+          # The Swift runtime and Foundation DLLs, so the simulator runs without Swift installed.
+          $runtime = Split-Path (Get-Command swiftCore.dll).Source
+          Copy-Item "$runtime\*.dll" $out
+          Copy-Item LICENSE $out
+          Get-ChildItem $out
+      - name: Test the package without Swift
+        shell: pwsh
+        run: |
+          # Hide the build folder and the toolchain, so the package can only use what it carries.
+          Rename-Item .build .build-hidden
+          $env:Path = ($env:Path -split ';' | Where-Object { $_ -notmatch 'Swift' }) -join ';'
+          $exe = "ATEM-Simulator-Windows\ATEM Simulator.exe"
+          & $exe --list
+          if ($LASTEXITCODE -ne 0) { throw "--list failed" }
+          $p = Start-Process $exe -ArgumentList '"ATEM Mini Pro ISO"' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          Start-Sleep 5
+          Get-Content out.txt, err.txt
+          if ($p.HasExited) { throw "the simulator exited with $($p.ExitCode)" }
+          if (-not (Get-NetUDPEndpoint -LocalPort 9910 -ErrorAction SilentlyContinue)) { throw "nothing listening on UDP 9910" }
+          Stop-Process $p
+          Rename-Item .build-hidden .build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATEM-Simulator-Windows
+          path: ATEM-Simulator-Windows

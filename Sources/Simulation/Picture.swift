@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 
 /// What the switcher would show, as far as drawing its multiviews needs: the multiview configuration and what each
 /// source carries right now. Made on the switcher's event loop after every change; immutable, so the app can draw it.

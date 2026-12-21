@@ -19,6 +19,8 @@ let package = Package(
 			dependencies: [.product(name: "Atem", package: "Swift-Atem"), .product(name: "NIOCore", package: "swift-nio"), .product(name: "NIOPosix", package: "swift-nio")],
 			resources: [.copy("Recordings")]
 		),
+		// The simulator without a window, for Windows and Linux (and macOS): ATEM Software Control connects to it by IP address.
+		.executableTarget(name: "AtemSimulatorHeadless", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")]),
 		// Info.plist is linked into the executable, since `swift run` has no app bundle: macOS needs its camera usage description.
 		.executableTarget(
 			name: "AtemSimulator",
@@ -30,3 +32,8 @@ let package = Package(
 		.executableTarget(name: "SimulatorCheck", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")]),
 	]
 )
+
+// The app is SwiftUI and AppKit, so it only builds on macOS.
+#if !os(macOS)
+package.targets.removeAll { $0.name == "AtemSimulator" }
+#endif

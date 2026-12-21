@@ -1,4 +1,6 @@
+#if canImport(dnssd)
 import dnssd
+#endif
 
 /// Advertises the simulator on the local network the way ATEM switchers do, so apps that list switchers
 /// (ATEM Software Control's "ATEM Switchers on Network", Swift-Atem's `AtemBrowser`) can discover it.
@@ -7,6 +9,7 @@ import dnssd
 /// Switchers register a Bonjour `_blackmagic._tcp` service on port 9910 with `class=AtemSwitcher` in the TXT record;
 /// the other keys are the ones ATEM Software Control and Swift-Atem read.
 public final class Advertisement {
+#if canImport(dnssd)
 	private var service: DNSServiceRef?
 
 	/// - Parameter uniqueID: Distinguishes this switcher from others; keep it stable for the same model.
@@ -30,6 +33,10 @@ public final class Advertisement {
 	deinit {
 		DNSServiceRefDeallocate(service)
 	}
+#else
+	// ponytail: no Bonjour off Apple platforms yet; ATEM Software Control connects by IP address. Windows has DnsServiceRegister.
+	public init(model: SwitcherModel, uniqueID: String) throws { throw AdvertisementError(code: -1) }
+#endif
 
 	/// A DNS TXT record: each entry is a length byte followed by `key=value`.
 	static func txtRecord(_ entries: [(String, String)]) -> [UInt8] {
@@ -50,6 +57,8 @@ public final class Advertisement {
 }
 
 public struct AdvertisementError: Error, CustomStringConvertible {
-	public let code: DNSServiceErrorType
-	public var description: String { "Bonjour advertising failed (DNSServiceErrorType \(code))" }
+	public let code: Int32
+	public var description: String {
+		code == -1 ? "Bonjour advertising isn't available on this platform" : "Bonjour advertising failed (DNSServiceErrorType \(code))"
+	}
 }
