@@ -131,6 +131,18 @@ Several apps can be connected at once, as with a real switcher.
 
 While it's on, the simulator registers a Bonjour `_blackmagic._tcp` service on port 9910, with the TXT record fields real switchers publish: `class=AtemSwitcher`, `name`, `device name`, `protocol version`, `release version` and `unique id`. Each model gets its own stable `unique id`, so changing the model looks like a different switcher. To see the advertisement, run `dns-sd -B _blackmagic._tcp`.
 
+### Taking macros to a real switcher
+
+Macros can be built in the simulator and then restored onto a real switcher with ATEM Software Control:
+
+1. Start the simulator as the same model as the real switcher, so input numbers and features match.
+2. Connect ATEM Software Control to the simulator and record the macros.
+3. Choose File › Save As. The switcher's settings, macros included, are saved as an XML file in Blackmagic's usual format.
+4. Connect ATEM Software Control to the real switcher, and save its current settings with File › Save As as a backup.
+5. Choose File › Restore, pick the saved file, and restore only the macros. Restoring everything would also replace the switcher's other settings with the simulator's.
+
+Only the common macro steps listed under **Features** are saved. Other commands made while recording run in the simulator but are left out of the file. Restored macros replace the macros in the same slots. Media player steps pick a media pool slot by number, so the real switcher needs the same stills and clips in those slots. Restoring the simulator's macros back into the simulator has been checked, but a restore onto real hardware hasn't, so run each macro once on the real switcher before relying on it.
+
 ## Switcher models
 
 Choose the model from the **Model** menu in the simulator window; the choice is remembered. Changing the model restarts the simulator. ATEM Software Control doesn't reconnect by itself, so restart it afterwards.
