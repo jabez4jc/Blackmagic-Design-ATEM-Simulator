@@ -16,11 +16,13 @@ guard let model = SwitcherModel.all.first(where: { $0.name.caseInsensitiveCompar
 	exit(1)
 }
 
+let web = WebViewer(model: model)
 let switcher = Switcher(initialState: model.initialState) {
 	simulateSwitcher($0, model: model, onStill: { still in
+		web.store(still)
 		guard still.clip == nil else { return }  // clips arrive a frame at a time
 		print(still.isCleared ? "Cleared media pool slot \(still.slot + 1)" : "Received \"\(still.name)\" in media pool slot \(still.slot + 1)")
-	})
+	}, onPicture: web.show)
 }
 do {
 	_ = try switcher.channel.wait()
@@ -36,6 +38,13 @@ do {
 	print("\(error); connect by IP address.")
 }
 print("Simulating \(model.name) (firmware \(model.firmware)) on UDP port 9910.")
-print("In ATEM Software Control, connect to this computer's IP address. Press Ctrl-C to stop.")
+print("In ATEM Software Control, connect to this computer's IP address.")
+do {
+	try web.start()
+	print("Multiview, program, preview and auxes in a web browser: http://<this computer's IP address>:\(WebViewer.port)")
+} catch {
+	print("No browser view: couldn't listen on TCP port \(WebViewer.port): \(error)")
+}
+print("Press Ctrl-C to stop.")
 try switcher.channel.wait().closeFuture.wait()
 withExtendedLifetime(advertisement) {}

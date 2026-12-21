@@ -24,7 +24,7 @@ public struct SwitcherModel: Identifiable, Hashable {
 
 	/// The recordings' resource bundle. An app bundle keeps it in Contents/Resources, where SwiftPM's own `Bundle.module`
 	/// doesn't look (it checks beside the app, then a path in the build folder), so look there first.
-	private static let resources = Bundle.main.url(forResource: "AtemSimulator_Simulation", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? Bundle.module
+	static let resources = Bundle.main.url(forResource: "AtemSimulator_Simulation", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? Bundle.module
 
 	public static let all: [SwitcherModel] = {
 		// Paths rather than URLs: off Apple platforms `urls(forResourcesWithExtension:subdirectory:)` returns NSURLs.

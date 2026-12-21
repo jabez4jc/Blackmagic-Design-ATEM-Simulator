@@ -16,8 +16,10 @@ let package = Package(
 	targets: [
 		.target(
 			name: "Simulation",
-			dependencies: [.product(name: "Atem", package: "Swift-Atem"), .product(name: "NIOCore", package: "swift-nio"), .product(name: "NIOPosix", package: "swift-nio")],
-			resources: [.copy("Recordings")]
+			dependencies: [.product(name: "Atem", package: "Swift-Atem"), .product(name: "NIOCore", package: "swift-nio"), .product(name: "NIOPosix", package: "swift-nio"),
+			               .product(name: "NIOHTTP1", package: "swift-nio")],
+			// Web: the browser viewer's page and drawing code, served by WebViewer.
+			resources: [.copy("Recordings"), .copy("Web")]
 		),
 		// The simulator without a window, for Windows and Linux (and macOS): ATEM Software Control connects to it by IP address.
 		.executableTarget(name: "AtemSimulatorHeadless", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem")]),

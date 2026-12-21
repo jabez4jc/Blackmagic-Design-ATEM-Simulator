@@ -71,6 +71,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
 - **Simulator window**: shows the Mac's IP addresses with a Copy button for connecting from other devices, the media pool stills, each input's picture, and the multiview settings. **Program View**, **Preview View** and **Aux View** open those outputs full size in windows of their own. The window sizes itself to show every section, up to the screen's height, whenever the content changes (another model, stills arriving); beyond that it scrolls.
+- **Browser view**: any device on the network can open the multiviews, program, preview and auxes in a web browser at `http://<IP address>:9910` (see below).
 - **Multiview**: follows layout, program/preview swap, window sources, audio meters, safe area, labels, borders and border colour, and draws each multiview in a window of its own (see below).
 - **Switching**: Cut and Auto swap program and preview and take or drop the keyers selected for the next transition. Auto and the T-bar run frame by frame at the model's frame rate, for the rate of the chosen style (mix, dip, wipe, DVE, or a stinger's clip length). Choosing a style or changing its rate shows straight away in ATEM Software Control's transition rate, as on a switcher. A wipe or DVE transition with flip-flop on runs the other way each time. Preview transitions, fade to black (and cutting straight to or from black), and downstream keyer Auto and Tie work too.
 - **Tally**: tally by input and by source follows M/E 1 as a switcher's does: program (with preview during a transition, keys and downstream keys on air, and SuperSource's sources) and preview, so ATEM Software Control's Camera page and other tally users see which cameras are on air.
@@ -130,7 +131,7 @@ Several apps can be connected at once, as with a real switcher.
 
 ### Without a window
 
-`AtemSimulatorHeadless` runs the switcher without a window, on macOS or Linux. It has no multiview, and off macOS it isn't advertised on the network, so connect ATEM Software Control to the computer's IP address.
+`AtemSimulatorHeadless` runs the switcher without a window, on macOS or Linux. Its outputs are in a web browser at `http://<IP address>:9910` (see [In a web browser](#in-a-web-browser)). Off macOS it isn't advertised on the network, so connect ATEM Software Control to the computer's IP address.
 
 ```sh
 swift run -c release AtemSimulatorHeadless "ATEM Mini Pro ISO"
@@ -196,6 +197,12 @@ Click **Program View** to see the program output full size in a window of its ow
 Under **Inputs** in the simulator window, any input can show a camera on this Mac or a video file (looping, muted) instead of its test picture, everywhere the input appears, including still captures. The choices are kept between launches. The first time an input uses a camera, macOS asks for camera access.
 
 Each model starts from the multiview settings in its recording, and replies use that model's message layout. ATEM Mini has no multiview.
+
+### In a web browser
+
+While the simulator is on, it also serves its outputs to web browsers on TCP port 9910 (the switcher protocol is UDP 9910, so the two don't clash). Open `http://<IP address>:9910` on any device on the network, such as a tablet or a second computer used as a monitor; the simulator window shows the link. A menu picks the output (each multiview, program, preview or an aux) and the address remembers it (`#program`, `#aux2`, `#multiview1`), so a bookmark opens straight to it. The bar hides when the mouse rests; double-click or **Full screen** for a clean picture.
+
+The page draws the same picture as the multiview windows, with uploaded stills and clip frames (sent at up to 960 and 640 pixels wide). Inputs show their test pictures: a camera or video file chosen under **Inputs** only shows in the app. The page works in current Safari, Chrome, Edge and Firefox.
 
 ## Limitations
 

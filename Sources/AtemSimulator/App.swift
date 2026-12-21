@@ -117,6 +117,9 @@ struct AddressesView: View {
 						.controlSize(.small)
 				}
 			}
+			// Any device on the network can open the same address.
+			let browser = "http://\(addresses.first?.address ?? "127.0.0.1"):\(WebViewer.port)"
+			Link("Multiview, program, preview and auxes in a browser: \(browser)", destination: URL(string: browser)!).font(.caption)
 		}
 	}
 
@@ -308,6 +311,7 @@ final class SimulatorModel: ObservableObject {
 		?? SwitcherModel.all.first { $0.name == SwitcherModel.defaultName }!
 	private var switcher: Switcher?
 	private var advertisement: Advertisement?
+	private var web: WebViewer?
 	/// Random per install, so each model gets a stable `unique id` that differs from other copies of the simulator.
 	private let installID: String = {
 		if let id = UserDefaults.standard.string(forKey: "installID") { return id }
@@ -350,8 +354,12 @@ final class SimulatorModel: ObservableObject {
 		error = nil
 		if on {
 			let model = switcherModel
+			// The outputs in a web browser, on TCP 9910; the simulator works without it.
+			let web = WebViewer(model: model)
+			do { try web.start(); self.web = web } catch { self.error = "No browser view: couldn't listen on TCP port \(WebViewer.port): \(error)" }
 			let switcher = Switcher(initialState: model.initialState) { controllers in
 				simulateSwitcher(controllers, model: model, onStill: { still in
+					web.store(still)
 					let image = still.isCleared ? nil : still.nsImage
 					Task { @MainActor in
 						if let clip = still.clip {
@@ -361,6 +369,7 @@ final class SimulatorModel: ObservableObject {
 						}
 					}
 				}, onPicture: { picture in
+					web.show(picture)
 					Task { @MainActor in self.picture = picture }
 				}, captureProgram: { done in
 					Task { @MainActor in done(self.renderProgram()) }
@@ -383,12 +392,16 @@ final class SimulatorModel: ObservableObject {
 					self.error = "\(error)"
 					self.switcher = nil
 					self.advertisement = nil
+					self.web?.stop()
+					self.web = nil
 					self.isOn = false
 				}
 			}
 		} else {
 			// Wait until the socket is closed, so that a restart can bind UDP 9910 again.
 			try? switcher?.channel.wait().close().wait()
+			web?.stop()
+			web = nil
 			switcher = nil
 			advertisement = nil
 			isOn = false

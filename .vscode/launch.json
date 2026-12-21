@@ -59,6 +59,26 @@
             "target": "SimulatorCheck",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release SimulatorCheck"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Debug AtemSimulatorHeadless",
+            "target": "AtemSimulatorHeadless",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug AtemSimulatorHeadless"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:Atem-Simulator}",
+            "name": "Release AtemSimulatorHeadless",
+            "target": "AtemSimulatorHeadless",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release AtemSimulatorHeadless"
         }
     ]
 }
