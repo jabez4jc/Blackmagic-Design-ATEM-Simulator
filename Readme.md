@@ -131,7 +131,7 @@ Several apps can be connected at once, as with a real switcher.
 
 ### Without a window
 
-`AtemSimulatorHeadless` runs the switcher without a window, on macOS or Linux. Its outputs are in a web browser at `http://<IP address>:9910` (see [In a web browser](#in-a-web-browser)). Off macOS it isn't advertised on the network, so connect ATEM Software Control to the computer's IP address.
+`AtemSimulatorHeadless` runs the switcher without a window, on macOS, Linux or Windows. Its outputs are in a web browser at `http://<IP address>:9910` (see [In a web browser](#in-a-web-browser)). Off macOS it isn't advertised on the network, so connect ATEM Software Control to the computer's IP address.
 
 ```sh
 swift run -c release AtemSimulatorHeadless "ATEM Mini Pro ISO"
@@ -143,7 +143,7 @@ swift run -c release AtemSimulatorHeadless --input 3=talk.mp4 --input 4=logo.png
 
 Without the app, an open browser page also does the drawing the simulator needs: **Capture Still** stores program as the page renders it, inputs' files included, and a chroma key's sample box takes its colour from the page's picture. Keep a page open while you use them: with none open, a capture is mid grey and sampling leaves the key colour as it is.
 
-It builds on Windows too, but doesn't work there yet: SwiftNIO's Windows UDP support closes the socket on a routine "try again" result ([apple/swift-nio#3708](https://github.com/apple/swift-nio/pull/3708)). It will once a SwiftNIO release fixes that.
+On Windows the switcher and the browser view use Winsock sockets of their own, because SwiftNIO's Windows sockets close on a routine "try again" result ([apple/swift-nio#3708](https://github.com/apple/swift-nio/pull/3708)). Every CI build checks it on Windows and packages it with the Swift runtime, as `ATEM-Simulator-Windows`, so it runs without Swift installed.
 
 ### Network discovery
 

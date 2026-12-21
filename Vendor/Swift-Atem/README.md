@@ -25,5 +25,9 @@ Local changes:
 - **Current state on connect.** `SwitcherConnections.sendOnConnect(_:)` supplies the message payloads sent to each controller that connects, in place of the fixed initial state.
 
 Drop this folder and go back to the upstream package once a release includes equivalent fixes.
-- **Windows.** `Switcher.swift` and `Controller.swift` set `SO_REUSEADDR` with SwiftNIO's portable `ChannelOptions.socketOption(.so_reuseaddr)`; the `SOL_SOCKET` and `SO_REUSEADDR` constants don't exist on Windows.
+- **Windows sockets.** SwiftNIO's Windows sockets close on `WSAEWOULDBLOCK` (apple/swift-nio#3708), so:
+  - `HandlerWithTimer` and its subclasses send through `Datagrams` (an event loop and a send function) instead of a `ChannelHandlerContext`, and take datagrams in `received(_:from:)`.
+  - `Utilities/UDPEndpoint.swift` binds the switcher's and controller's socket: a NIO datagram channel (with SwiftNIO's portable `SO_REUSEADDR` option), or on Windows `Utilities/WinsockUDP.swift`, a blocking Winsock socket read on a thread of its own, with an 8 MB receive buffer and `SIO_UDP_CONNRESET` off.
+  - `Switcher.channel` is replaced by `started`, `closed` and `close()`; `Controller.channel` is gone.
+- **UDP timing.** With the `ATEM_UDP_STATS` environment variable set, `Utilities/UDPStats.swift` prints each socket's traffic, handling time, event loop wait and timer lateness once a second.
 - **Channel errors.** `HandlerWithTimer` prints errors that reach it (`channel error: …`) before passing them on; NIO otherwise closes the channel without saying why.

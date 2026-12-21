@@ -5,10 +5,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Diagnostics while the Windows sockets are tuned: UDP timing printed once a second.
-env:
-  ATEM_UDP_STATS: 1
-
 jobs:
   macos:
     runs-on: macos-15
@@ -31,9 +27,6 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    # SwiftNIO's Windows UDP treats "would block" as an error and closes the socket (apple/swift-nio#3708, not yet
-    # merged), so the simulator can't keep a connection yet. Allowed to fail until a SwiftNIO release fixes it.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: compnerd/gha-setup-swift@main
