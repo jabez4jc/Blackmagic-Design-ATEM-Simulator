@@ -130,7 +130,8 @@ On Windows or Linux, see [On Windows and Linux](#on-windows-and-linux) instead.
 The simulator window opens, sized to show all its sections, and the simulator starts listening on UDP port 9910 on every network interface.
 
 - **ATEM Software Control** lists it under **ATEM Switchers on Network** as "*model* Simulator", for example "ATEM Mini Extreme ISO Simulator". Pick it there, or enter an IP address.
-- **Apps on the same Mac** can connect to `127.0.0.1`.
+- **On the same Mac**, click **Open ATEM Software Control**, shown when it's installed: it opens connected to the simulator. This changes the switcher address it saved to `127.0.0.1`; if it's already running, it only comes to the front.
+- **Other apps on the same Mac** can connect to `127.0.0.1`.
 - **Apps on other devices** can connect to this Mac's local network IP address. While the simulator is on, its window shows each of the Mac's addresses with a **Copy** button.
 
 Several apps can be connected at once, as with a real switcher.
@@ -141,6 +142,7 @@ Several apps can be connected at once, as with a real switcher.
 
 - turn the simulator on and off, and pick the switcher model;
 - see this computer's IP addresses, with Copy buttons, for connecting ATEM Software Control from other computers;
+- open ATEM Software Control, when it's installed on this computer (Windows or Mac). On Windows, enter `127.0.0.1` in it if it doesn't connect by itself. Other computers never get this button;
 - drop a video or image file on an input (or choose one) to show it instead of the test picture, and clear it again. The simulator keeps a copy, so the original can be moved;
 - open each multiview, program, preview and aux (see [In a web browser](#in-a-web-browser)), and see the media pool's stills.
 

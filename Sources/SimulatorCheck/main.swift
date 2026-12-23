@@ -333,7 +333,12 @@ watcher.wait(5, "cut: program \(source(watcher.latest("PrgI"))), wanted \(previe
 func tally(_ source: UInt16) -> (input: UInt8?, source: UInt8?) {
 	let inputs = watcher.latest("TlIn"), sources = watcher.latest("TlSr")
 	let input = inputs.flatMap { Int(source) + 1 < $0.count ? $0[Int(source) + 1] : nil }
-	let bySource = sources.flatMap { data in stride(from: 2, to: data.count - 2, by: 3).first { UInt16(data[$0]) << 8 | UInt16(data[$0 + 1]) == source }.map { data[$0 + 2] } }
+	// In steps with a stated type: as one expression it can take the compiler too long.
+	let bySource = sources.flatMap { data -> UInt8? in
+		let high = UInt8(source >> 8), low = UInt8(source & 0xFF)
+		let entry = stride(from: 2, to: data.count - 2, by: 3).first { data[$0] == high && data[$0 + 1] == low }
+		return entry.map { data[$0 + 2] }
+	}
 	return (input, bySource)
 }
 watcher.wait(5, "tally after the cut (TlIn \(watcher.latest("TlIn").map { $0.map { String(format: "%02x", $0) }.joined() } ?? "-")): \(preview) is \(tally(preview)), \(program) is \(tally(program))") {
@@ -787,6 +792,14 @@ check(control.web.respond(to: HTTPRequestHead(version: .http1_1, method: .GET, u
 check(api(.POST, "/api/access", peer: "192.0.2.7", body: Array(#"{"allow": true}"#.utf8)).status == .forbidden, "another computer let itself in")
 check(api(.POST, "/api/access", body: Array(#"{"allow": true}"#.utf8)).status == .noContent, "other computers couldn't be allowed")
 waitForControl("allowed other computers") { $0["allowOtherComputers"] as? Bool == true }
+// Opening it for real isn't checked: it would start on the screen of whoever runs this.
+check(api(.POST, "/api/software-control", peer: "192.0.2.7").status == .forbidden, "another computer opened ATEM Software Control on this one")
+let programFiles = controlFolder.appending(path: "Program Files (x86)")
+let installed = programFiles.appending(path: "Blackmagic Design/Blackmagic ATEM Switchers/ATEM Software Control/ATEM Software Control.exe")
+check(SoftwareControl.find(in: [programFiles.path]) == nil, "ATEM Software Control was found where it isn't installed")
+try FileManager.default.createDirectory(at: installed.deletingLastPathComponent(), withIntermediateDirectories: true)
+try Data().write(to: installed)
+check(SoftwareControl.find(in: [controlFolder.path, programFiles.path])?.lastPathComponent == "ATEM Software Control.exe", "an installed ATEM Software Control wasn't found")
 check(api(.POST, "/api/power", peer: "192.0.2.7", body: Array(#"{"on": false}"#.utf8)).status == .noContent, "an allowed computer couldn't change settings")
 waitForControl("switched off") { $0["on"] as? Bool == false }
 let reopened = SimulatorControl(folder: controlFolder).current

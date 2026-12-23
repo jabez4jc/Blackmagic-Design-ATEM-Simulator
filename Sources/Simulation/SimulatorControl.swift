@@ -180,6 +180,12 @@ public final class SimulatorControl {
 		case "access":
 			guard let allow = json["allow"] as? Bool else { break }
 			update { $0.allowOtherComputers = allow }
+		case "software-control":
+			// Never for other computers, even allowed ones: it starts a program on this one's screen.
+			guard Self.isThisComputer(peer) else { return Self.text(.forbidden, "Only this computer can open its ATEM Software Control.") }
+			do { try SoftwareControl.open() } catch {
+				return Self.text(.internalServerError, "ATEM Software Control couldn't be opened: \(error.localizedDescription)")
+			}
 		case "input" where parts.count == 4 && parts[3] == "clear":
 			guard let input = UInt16(parts[2]) else { break }
 			let old = lock.withLock { settings.inputs["\(input)"] }
@@ -240,6 +246,7 @@ public final class SimulatorControl {
 			"on": on, "busy": busy, "model": settings.model, "models": SwitcherModel.all.map(\.name),
 			"inputs": inputs, "addresses": Self.addresses(), "port": WebViewer.port,
 			"allowOtherComputers": settings.allowOtherComputers, "thisComputer": Self.isThisComputer(peer),
+			"softwareControl": SoftwareControl.url != nil && Self.isThisComputer(peer),
 		]
 		if let error { object["error"] = error }
 		let body = (try? JSONSerialization.data(withJSONObject: object)).map { [UInt8]($0) } ?? []

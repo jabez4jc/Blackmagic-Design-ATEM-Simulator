@@ -12,6 +12,7 @@ Run it
   On the control page you can:
   - turn the simulator on and off and pick the switcher model;
   - see this computer's IP addresses, to connect from other computers;
+  - open ATEM Software Control, if it's installed on this computer;
   - drop a video or image file on an input to show it instead of the test picture;
   - open the multiview, program, preview and auxes, and see the media pool.
 
@@ -24,8 +25,9 @@ First launch
   so ATEM Software Control on other computers can reach it.
 
 Connect
-  In ATEM Software Control, connect to 127.0.0.1 on this computer, or to the address the
-  control page shows from another one. It isn't listed under Switchers on Network.
+  In ATEM Software Control (the control page can open it), connect to 127.0.0.1 on this
+  computer, or to the address the control page shows from another one. It isn't listed
+  under Switchers on Network.
   Keep an output page (Multiview, Program...) open while using input files, Capture Still
   or a chroma key's sample box: the page does that drawing.
 

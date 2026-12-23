@@ -22,6 +22,10 @@ struct AtemSimulatorApp: App {
 				Text(model.isOn ? "Listening on UDP 9910 and advertised on the local network. Connect ATEM Software Control to 127.0.0.1 or pick it from the switchers on the network." : "Stopped")
 					.font(.caption)
 					.foregroundStyle(.secondary)
+				if model.isOn, SoftwareControl.url != nil {
+					Button("Open ATEM Software Control") { try? SoftwareControl.open() }
+						.help("Opens ATEM Software Control on this Mac, connecting to the simulator at 127.0.0.1")
+				}
 				if model.isOn { AddressesView() }
 				if let error = model.error {
 					Text(error).font(.caption).foregroundStyle(.red)
