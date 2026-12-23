@@ -6,8 +6,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/jabez4jc/Blackmagic-Design-ATEM-Simulator" alt="MIT license"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-Windows-1.3.1.zip"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge" alt="Download for Windows"></a>
-  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-1.3.1.zip"><img src="https://img.shields.io/badge/Download-macOS_(Apple_Silicon_%26_Intel)-000000?style=for-the-badge&amp;logo=apple" alt="Download for macOS, Apple Silicon and Intel"></a>
+  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.4.0/ATEM-Simulator-Windows-1.4.0.zip"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.4.0/ATEM-Simulator-1.4.0.zip"><img src="https://img.shields.io/badge/Download-macOS_(Apple_Silicon_%26_Intel)-000000?style=for-the-badge&amp;logo=apple" alt="Download for macOS, Apple Silicon and Intel"></a>
   <a href="#on-windows-and-linux"><img src="https://img.shields.io/badge/Build_from_source-Linux-E95420?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Build from source on Linux"></a>
 </p>
 
@@ -119,7 +119,7 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 ## Download
 
-Download `ATEM-Simulator-1.3.1.zip` from the [Releases](https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
+Download `ATEM-Simulator-1.4.0.zip` from the [Releases](https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases) page, unzip it and drag **ATEM Simulator** to Applications. It runs on Apple Silicon and Intel Macs with macOS 13 or later.
 
 The app isn't signed with an Apple Developer ID or notarized (that takes a paid Apple Developer Program membership), so macOS blocks the first launch with "Apple could not verify ATEM Simulator is free of malware". To open it anyway, once:
 
@@ -129,7 +129,7 @@ The app isn't signed with an Apple Developer ID or notarized (that takes a paid 
 
 macOS then asks to let it find devices on your local network, which is how controllers on other Macs reach it, and for camera access the first time an input shows a camera.
 
-**On Windows**, download `ATEM-Simulator-Windows-1.3.1.zip`, unzip it and double-click **ATEM Simulator.exe**: it opens its [control page](#on-windows-and-linux) in your web browser. `ReadMe.txt` in the zip covers choosing a model, the first-launch warning (it isn't code signed, so click **More info**, then **Run anyway**) and connecting. It needs 64-bit Windows 10 or 11, and nothing else installed.
+**On Windows**, download `ATEM-Simulator-Windows-1.4.0.zip`, unzip it and double-click **ATEM Simulator.exe**: it opens its [control page](#on-windows-and-linux) in your web browser. `ReadMe.txt` in the zip covers choosing a model, the first-launch warning (it isn't code signed, so click **More info**, then **Run anyway**) and connecting. It needs 64-bit Windows 10 or 11, and nothing else installed.
 
 To build the app yourself, run `Scripts/make-app.sh`. It writes `dist/ATEM Simulator.app` and a zip of it, using only the Command Line Tools. `Scripts/make-icon.swift` draws the icon.
 
