@@ -26,7 +26,7 @@ Everything below is ATEM Software Control 11.0.2 (or the simulator) running agai
 
 ### Pick a switcher
 
-Choose any of the 15 models from the **Model** menu. Each replays what the real switcher sent, so ATEM Software Control shows that model's M/E blocks, inputs, keyers and settings. Here is the Constellation 8K, with its four mix effects and its own input names:
+Choose any of the 15 models from the **Model** menu. Each replays what the real switcher sent, so ATEM Software Control shows that model's M/E blocks, inputs, keyers and settings. Here is the Constellation 8K, with its four mix effects:
 
 ![ATEM Software Control connected to the simulator as an ATEM Constellation 8K](Screenshots/software-control-constellation-8k.png)
 
@@ -84,6 +84,8 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 - **15 switcher models**, from the ATEM Mini to the Constellation 8K. Each replays the state a real switcher sent when ATEM Software Control connected, so ATEM Software Control shows that model's M/E blocks, inputs, keyers, media pool and multiviews.
 - **Media pool**: accepts still uploads, marks the slot as used, and shows the decoded image in the simulator window.
+- **Know your switcher**: a photo of the model you picked, its video inputs' connectors (such as "1–4 HDMI, 5–8 SDI") and, under **Ports and Buttons**, Blackmagic Design's labelled drawing of its connectors and buttons, in the simulator window and on the control page. The pictures load from Blackmagic Design's website, so they need an internet connection. The website has no photo or drawing of the Television Studio HD, and no drawing of the Mini.
+- **Factory input names**: inputs and outputs have the names a new switcher gives them (Camera 1, CAM1 …), matching the numbered buttons on its panel.
 - **Simulator window**: shows the Mac's IP addresses with a Copy button for connecting from other devices, the media pool stills, each input's picture, and the multiview settings. **Program View**, **Preview View** and **Aux View** open those outputs full size in windows of their own. The window sizes itself to show every section, up to the screen's height, whenever the content changes (another model, stills arriving); beyond that it scrolls.
 - **Windows and Linux**: a [control page in the web browser](#on-windows-and-linux) powers the switcher, picks its model and takes video and image files for inputs, and the outputs show in the browser too. Windows has a ready-to-run download.
 - **Browser view**: any device on the network can open the multiviews, program, preview and auxes in a web browser at `http://<IP address>:9910` (see below).
@@ -254,7 +256,7 @@ The page draws the same picture as the multiview windows, with uploaded stills a
 - Macros are kept through restarts, one file a model in `~/Library/Application Support/AtemSimulator/Macros` on a Mac (in the user's application data folder on Windows and Linux), as a switcher keeps them; commands recorded in the simulator that the macro file format doesn't cover are lost then. Only the common macro steps listed above are read and written: other steps in an uploaded macro don't run, and other commands recorded in the simulator run but are left out of its download.
 - A setting the recording has no state message for is kept and sent from then on, but a controller that connects later gets it after the recorded state.
 - Each model can only do what its recording shows it has. ATEM Software Control enables some settings only after the switcher has reported them, and no recording has: Disable Timecode for all Outputs, the USB connection's function, M/E shadows and arming, converted and SD down-converted output modes, extended input port types, external audio control, and Blackmagic Cloud streaming destinations. They stay greyed out or absent, as on a switcher without them. Most recordings come from older firmware, so features added since are missing until a newer recording is added. A message the simulator can't take from a recording is never made up: ATEM Software Control drops the connection on one it doesn't expect.
-- Nothing outside the computer running the simulator is reached. Remote sources and VISCA cameras can be set up but never connect: a linked remote source and a VISCA camera's input keep their test picture, cameras stay disconnected, and the internet probe always finds the switcher unreachable, as recorded. The VISCA address ping is real, from that computer. Decks don't produce a picture.
+- Apart from the switcher pictures, which load from Blackmagic Design's website, nothing outside the computer running the simulator is reached. Remote sources and VISCA cameras can be set up but never connect: a linked remote source and a VISCA camera's input keep their test picture, cameras stay disconnected, and the internet probe always finds the switcher unreachable, as recorded. The VISCA address ping is real, from that computer. Decks don't produce a picture.
 - There's no sound: clip audio uploads are announced and can be renamed and cleared, but the sound isn't kept.
 - Some commands are accepted and change nothing, as nothing a controller sees would change: setting the time of day (the clocks follow the computer's), pausing streaming, camera control flush timing, and scanning for serial VISCA cameras (there are none).
 - After a stinger, its media player is cued back to the clip's first frame; whether a switcher cues to the start or to the preroll frame isn't known.
@@ -269,7 +271,7 @@ swift run -c release -Xswiftc -enable-testing SimulatorCheck
 
 Drives the simulator over UDP with Swift-Atem's controller and checks the following. CI runs it on macOS, Linux and Windows for every push.
 
-- every bundled recording loads, and the simulator's state replays it byte for byte;
+- every bundled recording loads, with factory input names, and the simulator's state replays it byte for byte;
 - a 1080p still upload is reassembled, decoded and announced back, using the same exchange ATEM Software Control uses;
 - downloading that still returns the uploaded data, and a recorded clip frame returns a placeholder;
 - multiview source, layout and overlay changes are applied and broadcast, and the parts a change doesn't cover are left alone;
@@ -288,6 +290,10 @@ Drives the simulator over UDP with Swift-Atem's controller and checks the follow
 
 Quit the app first, because both use UDP port 9910, and quit ATEM Software Control too: it connects to the check's switcher and locks the media pool, which makes the upload check fail.
 
+## Adding a recording
+
+Recordings come from switchers in use, whose owners had renamed inputs. After adding one, run `Scripts/restore-default-names.py`: it puts back the factory names of the inputs and outputs the switcher marks as renamed, and changes nothing else. `SimulatorCheck` fails until it's done.
+
 ## Regenerating the settings table
 
 `Sources/Simulation/Generated/Commands.swift` maps each settings command's fields to its state message. It is generated from Sofie atem-connection's command definitions (commands whose layout depends on the protocol version are in `SettingCommand.handWritten` instead):
@@ -301,7 +307,8 @@ Scripts/generate-commands.py sofie-atem-connection
 
 - The project began in 2018 as a fork of [Dev1an/Atem-Simulator](https://github.com/Dev1an/Atem-Simulator) by Damiaan Dufaux, with contributions from Todd Eichel; it has since been rewritten from scratch. Its original history is in that repository.
 - [Swift-Atem](https://github.com/Dev1an/Swift-Atem) by Damiaan Dufaux (MIT). [Vendor/Swift-Atem](Vendor/Swift-Atem) is a copy of 2.0.0-alpha.2 with fixes; its README lists them.
-- Switcher recordings from [Sofie atem-connection](https://github.com/Sofie-Automation/sofie-atem-connection)'s test fixtures (MIT, commit `de1156f`); the licence is in [Sources/Simulation/Recordings](Sources/Simulation/Recordings).
+- Switcher recordings from [Sofie atem-connection](https://github.com/Sofie-Automation/sofie-atem-connection)'s test fixtures (MIT, commit `de1156f`); the licence is in [Sources/Simulation/Recordings](Sources/Simulation/Recordings). Renamed inputs and outputs have their factory names back.
+- The switcher photos and drawings are Blackmagic Design's, shown from its website and not included here.
 - ATEM and ATEM Software Control are products of Blackmagic Design. This project isn't affiliated with Blackmagic Design.
 
 ## Licence

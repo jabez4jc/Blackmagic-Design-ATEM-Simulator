@@ -249,6 +249,11 @@ public final class SimulatorControl {
 			"softwareControl": SoftwareControl.url != nil && Self.isThisComputer(peer),
 		]
 		if let error { object["error"] = error }
+		if let model = SwitcherModel.all.first(where: { $0.name == settings.model }) {
+			object["inputConnectors"] = model.inputConnectors
+			object["photo"] = model.photo?.absoluteString
+			object["portsDrawing"] = model.portsDrawing?.absoluteString
+		}
 		let body = (try? JSONSerialization.data(withJSONObject: object)).map { [UInt8]($0) } ?? []
 		return WebViewer.Response(status: .ok, type: "application/json", body: body)
 	}

@@ -21,6 +21,10 @@
 	button:not(:disabled):hover, select:not(:disabled):hover { border-color: #777; }
 	button:disabled, select:disabled { opacity: 0.45; }
 	select#model { max-width: 100%; }
+	.picture { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; padding: 8px; object-fit: contain; background: #fff; border-radius: 6px; }
+	.picture[hidden] { display: none; }
+	#photo { height: 150px; }
+	summary { cursor: pointer; }
 	#power.on { background: #7a1f1f; border-color: #a33; }
 	#power.off { background: #1f5f2c; border-color: #3a8a4a; }
 	.pill { font-size: 12px; padding: 2px 9px; border-radius: 99px; background: #333; }
@@ -56,6 +60,13 @@
 			<span class="grow dim">Model</span>
 			<select id="model" aria-label="Switcher model" disabled></select>
 		</div>
+		<!-- Both pictures load from Blackmagic Design's website; hidden for a model without one, or offline. -->
+		<img id="photo" class="picture" alt="" referrerpolicy="no-referrer" hidden>
+		<p class="dim" style="margin: 6px 0" id="connectors"></p>
+		<details id="ports" hidden>
+			<summary>Ports and buttons</summary>
+			<img id="portsDrawing" class="picture" alt="" referrerpolicy="no-referrer" hidden>
+		</details>
 	</section>
 
 	<h2>Connect ATEM Software Control</h2>
@@ -150,6 +161,10 @@ function render() {
 	}
 	if (document.activeElement !== model) model.value = state.model;
 	model.disabled = !canChange || state.busy;
+	showPicture($("photo"), state.photo, `Photo of the ${state.model}`);
+	showPicture($("portsDrawing"), state.portsDrawing, `Labelled drawing of the ${state.model}'s connectors and buttons`);
+	$("ports").hidden = !state.portsDrawing;
+	$("connectors").textContent = state.inputConnectors ? `Video inputs: ${state.inputConnectors}` : "";
 
 	const addresses = [["On this computer", "127.0.0.1"], ...state.addresses.map(a => ["From other computers", a])];
 	$("addresses").replaceChildren(...addresses.map(([where, address]) => {
@@ -171,6 +186,16 @@ function render() {
 	$("accessNote").textContent = state.thisComputer
 		? "Other computers can always see the outputs."
 		: state.allowOtherComputers ? "This computer is allowed to change settings." : "Only the computer running the simulator can change settings.";
+}
+
+/// Points an image at another address, hidden until it has loaded.
+function showPicture(image, source = "", alt) {
+	if (image.dataset.source === source) return;
+	image.dataset.source = source;
+	image.hidden = true;
+	image.alt = alt;
+	image.onload = () => { image.hidden = false; };
+	if (source) image.src = source; else image.removeAttribute("src");
 }
 
 function renderInputs() {

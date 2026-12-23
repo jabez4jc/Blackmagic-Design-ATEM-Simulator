@@ -1,5 +1,5 @@
 // Drives the simulator over UDP with Swift-Atem's own Controller and checks:
-// - every bundled recording loads, and the switcher state replays it unchanged,
+// - every bundled recording loads, with factory input names, and the switcher state replays it unchanged,
 // - a still upload (the same lock → FTSD → FTCD/FTDa → FTDC exchange ATEM Software Control uses) is reassembled, decoded and announced,
 // - downloads (FTSU → FTDa/FTUA … → FTDC, which ATEM Software Control uses for thumbnails) return the uploaded still, and a placeholder for recorded clips,
 // - multiview changes are applied to the recorded state and broadcast back,
@@ -25,8 +25,17 @@ func wait(_ semaphore: DispatchSemaphore, _ seconds: Double, _ what: @autoclosur
 check(SwitcherModel.all.count == 15, "loaded \(SwitcherModel.all.count) of 15 switcher recordings")
 for model in SwitcherModel.all {
 	check(model.name.hasPrefix("ATEM ") && model.protocolVersion.hasPrefix("2.") && model.initialState.count > 1, "bad recording \(model.name) \(model.firmware)")
+	// InPr byte 26: the names are the factory ones.
+	let renamed = SwitcherModel.commands(in: model.initialState).filter { $0.title == "InPr" && model.initialState[$0.packet][$0.data.lowerBound + 26] == 0 }
+	check(renamed.isEmpty, "\(renamed.count) of \(model.name)'s inputs were renamed by the recording's owner: run Scripts/restore-default-names.py")
+	check((1 ... 4).allSatisfy { model.sourceNames[$0] == "Camera \($0)" }, "\(model.name)'s inputs aren't Camera 1, Camera 2 …")
+	check((model.photo == nil) == (model.name == "ATEM Television Studio HD"), "\(model.name) has no photo address")
+	check((model.portsDrawing == nil) == ["ATEM Mini", "ATEM Television Studio HD"].contains(model.name), "\(model.name) has no drawing of its ports")
 	check(model.stateReplaysRecording, "\(model.name)'s state doesn't replay its recording byte for byte")
 }
+let connectors = Dictionary(uniqueKeysWithValues: SwitcherModel.all.map { ($0.name, $0.inputConnectors) })
+check(connectors["ATEM Television Studio HD"] == "1–4 HDMI, 5–8 SDI" && connectors["ATEM 1 M/E Production Studio 4K"] == "1 HDMI or SDI, 2–10 SDI",
+      "wrong input connectors: \(connectors)")
 let commandProblems = everySettingsCommandProblems()
 check(commandProblems.isEmpty, "settings commands answered with messages no switcher sends:\n" + commandProblems.joined(separator: "\n"))
 let c8k = SwitcherModel.all.first { $0.name == "ATEM Constellation 8K" }

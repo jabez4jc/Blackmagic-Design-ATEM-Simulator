@@ -4,7 +4,8 @@ import Foundation
 /// replayed to every controller that connects.
 ///
 /// Recordings come from Sofie atem-connection's test fixtures (MIT, see Recordings/LICENSE-atem-connection.txt):
-/// one hex-encoded packet payload per line, ending with the init-complete (`InCm`) message.
+/// one hex-encoded packet payload per line, ending with the init-complete (`InCm`) message. Inputs and outputs their owners
+/// had renamed have their factory names back (Scripts/restore-default-names.py).
 public struct SwitcherModel: Identifiable, Hashable {
 	/// Product name the switcher reports (`_pin`), e.g. "ATEM Mini Pro".
 	public let name: String
@@ -33,6 +34,59 @@ public struct SwitcherModel: Identifiable, Hashable {
 	}()
 
 	public static let defaultName = "ATEM Television Studio HD"
+
+	/// Blackmagic Design's photo of the switcher, on its own website: the app shows it from there rather than including a copy,
+	/// as no licence to do that was found. Nil for the Television Studio HD, whose pictures are no longer on the website.
+	public var photo: URL? {
+		// The Mini's page is gone too, but a smaller photo of it is still there.
+		if name == "ATEM Mini" { return Self.picture("atemmini/product-grid/atem-mini.jpg") }
+		return Self.pictures[name].flatMap { Self.picture("\($0.family)/techspecs/hero/\($0.file)-xl.jpg") }
+	}
+	/// Blackmagic Design's labelled drawing of the switcher's connectors and buttons, from the same place. Nil for the Mini
+	/// and the Television Studio HD.
+	public var portsDrawing: URL? {
+		Self.pictures[name].flatMap { Self.picture("\($0.family)/techspecs/connections/\($0.file).png") }
+	}
+	private static func picture(_ path: String) -> URL? { URL(string: "https://images.blackmagicdesign.com/images/products/" + path) }
+	private static let pictures: [String: (family: String, file: String)] = [
+		"ATEM Mini Pro ISO": ("atemmini", "atem-mini-pro-iso"),
+		"ATEM Mini Extreme": ("atemmini", "atem-mini-extreme"),
+		"ATEM Mini Extreme ISO": ("atemmini", "atem-mini-extreme-iso"),
+		"ATEM Mini Extreme ISO G2": ("atemmini", "atem-mini-extreme-iso-g2"),
+		"ATEM SDI Extreme ISO": ("atemsdi", "atem-sdi-extreme-iso"),
+		"ATEM Television Studio HD8": ("atemtelevisionstudio", "atem-television-studio-hd8"),
+		"ATEM Television Studio 4K8": ("atemtelevisionstudio", "atem-television-studio-4k8"),
+		"ATEM 1 M/E Production Studio 4K": ("atem", "atem-1me-production-studio-4k"),
+		"ATEM 2 M/E Production Studio 4K": ("atem", "atem-2me-production-studio-4k"),
+		"ATEM 4 M/E Broadcast Studio 4K": ("atem", "atem-4me-broadcast-studio-4k"),
+		"ATEM 2 M/E Constellation HD": ("atemconstellation", "atem-2me-constellation-hd"),
+		"ATEM 4 M/E Constellation 4K": ("atemconstellation", "atem-4me-constellation-4k"),
+		"ATEM Constellation 8K": ("atemconstellation8k", "atem-constellation-8k"),
+	]
+
+	/// The video inputs' connectors as the switcher reports them (`InPr` 28: which it has, 1 SDI and 2 HDMI), such as
+	/// "1–4 HDMI, 5–8 SDI".
+	public var inputConnectors: String {
+		var connectors = [Int: UInt8]()
+		for command in Self.commands(in: initialState) where command.title == "InPr" && command.data.count >= 30 {
+			let data = Array(initialState[command.packet][command.data])
+			let input = Int(data[0]) << 8 | Int(data[1])
+			if (1 ... 999).contains(input) { connectors[input] = data[29] }
+		}
+		var groups = [(inputs: ClosedRange<Int>, connectors: UInt8)]()
+		for (input, connector) in connectors.sorted(by: { $0.key < $1.key }) {
+			if let last = groups.last, last.connectors == connector, last.inputs.upperBound + 1 == input {
+				groups[groups.count - 1].inputs = last.inputs.lowerBound ... input
+			} else {
+				groups.append((input ... input, connector))
+			}
+		}
+		return groups.map { inputs, connectors -> String in
+			let numbers = inputs.count == 1 ? "\(inputs.lowerBound)" : "\(inputs.lowerBound)–\(inputs.upperBound)"
+			let names = (connectors & 2 != 0 ? ["HDMI"] : []) + (connectors & 1 != 0 ? ["SDI"] : [])
+			return numbers + " " + names.joined(separator: " or ")
+		}.joined(separator: ", ")
+	}
 
 	/// ATEM Software Control 11 rejects some recordings with "Your switcher requires a software update" unless the
 	/// switcher reports a newer protocol. Found by trying versions against ATEM Software Control 11.0.2.

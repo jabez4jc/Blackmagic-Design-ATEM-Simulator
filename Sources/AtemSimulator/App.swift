@@ -17,6 +17,7 @@ struct AtemSimulatorApp: App {
 						Text("\(switcher.name)  (firmware \(switcher.firmware))").tag(switcher)
 					}
 				}
+				PhotoView(model: model.switcherModel)
 				Toggle("Simulator", isOn: Binding(get: { model.isOn }, set: model.setPower))
 					.toggleStyle(.switch)
 				Text(model.isOn ? "Listening on UDP 9910 and advertised on the local network. Connect ATEM Software Control to 127.0.0.1 or pick it from the switchers on the network." : "Stopped")
@@ -73,7 +74,7 @@ struct AtemSimulatorApp: App {
 				.background(HeightReader { fitter.viewport = $0 })
 			}
 			.padding(24)
-			.frame(minWidth: 560, minHeight: 300, alignment: .topLeading)
+			.frame(minWidth: 560, minHeight: 440, alignment: .topLeading)
 			.background(WindowFinder { fitter.window = $0 })
 			.onAppear { model.setPower(true) }
 		}
@@ -83,6 +84,12 @@ struct AtemSimulatorApp: App {
 			MultiviewWindow(model: model, index: index ?? 0)
 		}
 		.defaultSize(width: 960, height: 540)
+
+		Window("Ports and Buttons", id: "ports") {
+			WebPicture(url: model.switcherModel.portsDrawing, what: "drawing of the \(model.switcherModel.name)'s ports")
+				.navigationTitle("\(model.switcherModel.name): Ports and Buttons")
+		}
+		.defaultSize(width: 680, height: 800)
 
 		Window("Program", id: "program") {
 			OutputWindow(model: model, source: 10010, title: "Program")
@@ -100,6 +107,55 @@ struct AtemSimulatorApp: App {
 		}
 		.defaultSize(width: 960, height: 540)
 	}
+}
+
+/// Blackmagic Design's photo of the switcher and its video inputs. The same height for every model and while loading, so the
+/// window's layout doesn't jump.
+struct PhotoView: View {
+	let model: SwitcherModel
+	@Environment(\.openWindow) private var openWindow
+
+	var body: some View {
+		WebPicture(url: model.photo, what: "photo of the \(model.name)").frame(height: 140)
+		HStack {
+			Text("Video inputs: \(model.inputConnectors)").font(.caption).foregroundStyle(.secondary)
+			Spacer()
+			if model.portsDrawing != nil {
+				Button("Ports and Buttons") { openWindow(id: "ports") }
+					.help("Opens a labelled drawing of the switcher's connectors and buttons")
+			}
+		}
+	}
+}
+
+/// A picture on Blackmagic Design's website, on white as they are drawn for, or why there is none.
+struct WebPicture: View {
+	let url: URL?
+	let what: String
+
+	var body: some View {
+		Group {
+			if let url {
+				AsyncImage(url: url) { phase in
+					if let image = phase.image {
+						image.resizable().aspectRatio(contentMode: .fit).accessibilityLabel(what)
+					} else if phase.error != nil {
+						note("The \(what) couldn't be loaded from blackmagicdesign.com.")
+					} else {
+						ProgressView().controlSize(.small)
+					}
+				}
+				.id(url)
+			} else {
+				note("Blackmagic Design's website has no \(what).")
+			}
+		}
+		.padding(8)
+		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.background(RoundedRectangle(cornerRadius: 8).fill(url == nil ? Color.secondary.opacity(0.12) : .white))
+	}
+
+	private func note(_ text: String) -> some View { Text(text).font(.caption).foregroundStyle(.gray) }
 }
 
 /// The Mac's network addresses, which other computers connect to; checked every few seconds, as networks change.
