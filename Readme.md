@@ -1,5 +1,16 @@
 # ATEM Simulator
 
+<p align="center">
+  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/latest"><img src="https://img.shields.io/github/v/release/jabez4jc/Blackmagic-Design-ATEM-Simulator?label=release" alt="Latest release"></a>
+  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/jabez4jc/Blackmagic-Design-ATEM-Simulator/build.yml?branch=master&amp;label=tests" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jabez4jc/Blackmagic-Design-ATEM-Simulator" alt="MIT license"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-Windows-1.3.1.zip"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-1.3.1.zip"><img src="https://img.shields.io/badge/Download-macOS_(Apple_Silicon_%26_Intel)-000000?style=for-the-badge&amp;logo=apple" alt="Download for macOS, Apple Silicon and Intel"></a>
+  <a href="#on-windows-and-linux"><img src="https://img.shields.io/badge/Build_from_source-Linux-E95420?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Build from source on Linux"></a>
+</p>
+
 A Mac app, and a version for Windows and Linux controlled from a web browser, that pretends to be a Blackmagic Design ATEM switcher, so you can use ATEM Software Control without the hardware. Pick from 15 real switcher models, upload stills to the media pool, and change multiview settings; the simulator answers the way the switcher would and shows you what it received.
 
 ![ATEM Software Control connected to the simulator, acting as an ATEM Mini Extreme ISO G2](Screenshots/software-control-switcher.png)
