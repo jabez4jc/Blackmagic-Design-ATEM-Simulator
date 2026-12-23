@@ -81,8 +81,9 @@ if (tabs.length) choose(tabs[0]);
 
 // MARK: Downloads
 
-// The visitor's own system first.
-if (/Windows/.test(navigator.userAgent)) byId("hero-downloads").prepend(byId("hero-windows"));
+// The visitor's own system first (the hero's button is chosen in style.css, by the data-os the page's head sets).
+const own = document.querySelector(`.get[data-for="${document.documentElement.dataset.os}"]`);
+if (own) document.querySelector(".get").before(own);
 
 // The links in the page are to the release it was written for; point them at the latest one when GitHub answers.
 fetch("https://api.github.com/repos/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/latest").then(r => r.ok ? r.json() : Promise.reject()).then(release => {

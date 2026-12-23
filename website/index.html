@@ -13,6 +13,16 @@
 <meta property="og:image" content="https://atem-simulator.simplifyed.in/social.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#eceef1">
+<script>
+	// The visitor's system, for the download buttons: set before the page draws, so they don't change on screen.
+	// Phones and tablets (iPads say they're Macs) get none, and see every download.
+	(() => {
+		const agent = navigator.userAgent;
+		const os = /Android|iPhone|iPad|iPod|Mobile/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) ? ""
+			: /Windows/.test(agent) ? "windows" : /Macintosh/.test(agent) ? "mac" : /Linux/.test(agent) ? "linux" : "";
+		if (os) document.documentElement.dataset.os = os;
+	})();
+</script>
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -42,8 +52,9 @@
 		<div class="actions" id="hero-downloads">
 			<a class="button" id="hero-mac" data-download="mac" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-1.3.1.zip">Download for Mac</a>
 			<a class="button" id="hero-windows" data-download="windows" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-Windows-1.3.1.zip">Download for Windows</a>
+			<a class="button" id="hero-linux" href="#linux">Get it for Linux</a>
 		</div>
-		<p class="fine">Version <span data-version>1.3.1</span>. No account, no trial and no paid tier. <a href="#linux">On Linux, build it from source.</a></p>
+		<p class="fine">Version <span data-version>1.3.1</span>. No account, no trial and no paid tier. <a href="#download">See the Mac, Windows and Linux downloads.</a></p>
 	</div>
 
 	<div class="demo">
@@ -259,7 +270,7 @@
 	<div class="wrap">
 		<h2>Download it free</h2>
 		<p class="lead">You'll also need ATEM Software Control, a free download from Blackmagic Design.</p>
-		<div class="get">
+		<div class="get" data-for="mac">
 			<h3>Mac</h3>
 			<div>
 				<p>macOS 13 or later, on Apple silicon or Intel. Unzip it and drag it to Applications.</p>
@@ -271,7 +282,7 @@
 			<a class="button" data-download="mac" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-1.3.1.zip">Download for Mac</a>
 			<span class="size" data-size="mac">6 MB</span>
 		</div>
-		<div class="get">
+		<div class="get" data-for="windows">
 			<h3>Windows</h3>
 			<div>
 				<p>64-bit Windows 10 or 11. Unzip it and double-click ATEM Simulator.exe. Nothing else to install.</p>
@@ -283,7 +294,7 @@
 			<a class="button" data-download="windows" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-Windows-1.3.1.zip">Download for Windows</a>
 			<span class="size" data-size="windows">30 MB</span>
 		</div>
-		<div class="get" id="linux">
+		<div class="get" id="linux" data-for="linux">
 			<h3>Linux</h3>
 			<div>
 				<p>Build it with Swift 5.9 or later. This also works on a Mac or Windows.</p>
