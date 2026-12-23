@@ -54,6 +54,7 @@
 			<a class="button" id="hero-windows" data-download="windows" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-Windows-1.3.1.zip">Download for Windows</a>
 			<a class="button" id="hero-linux" href="#linux">Get it for Linux</a>
 		</div>
+		<p class="needs"><b>Install ATEM Software Control first.</b> It's Blackmagic Design's free app for Mac and Windows, and the simulator is what it connects to. <a href="https://www.blackmagicdesign.com/support/family/atem-live-production-switchers">Get it from Blackmagic</a></p>
 		<p class="fine">Version <span data-version>1.3.1</span>. No account, no trial and no paid tier. <a href="#download">See the Mac, Windows and Linux downloads.</a></p>
 	</div>
 
@@ -269,7 +270,12 @@
 <section class="download" id="download">
 	<div class="wrap">
 		<h2>Download it free</h2>
-		<p class="lead">You'll also need ATEM Software Control, a free download from Blackmagic Design.</p>
+		<div class="before">
+			<h3>Before you start: install ATEM Software Control</h3>
+			<p>The simulator plays the part of the switcher. You operate it from ATEM Software Control, Blackmagic Design's own free app, which isn't included here. The simulator was checked with version 11.0.2.</p>
+			<p>ATEM Software Control runs on Mac and Windows only. If the simulator is on Linux, connect to it from a Mac or Windows computer on the same network.</p>
+			<a class="button plain" href="https://www.blackmagicdesign.com/support/family/atem-live-production-switchers">Get ATEM Software Control</a>
+		</div>
 		<div class="get" data-for="mac">
 			<h3>Mac</h3>
 			<div>
@@ -285,7 +291,7 @@
 		<div class="get" data-for="windows">
 			<h3>Windows</h3>
 			<div>
-				<p>64-bit Windows 10 or 11. Unzip it and double-click ATEM Simulator.exe. Nothing else to install.</p>
+				<p>64-bit Windows 10 or 11. Unzip it and double-click ATEM Simulator.exe.</p>
 				<details><summary>First launch on Windows</summary>
 					<p>The program isn't code signed, so Windows may show "Windows protected your PC". Click More info, then Run anyway.</p>
 					<p>When Windows Firewall asks, allow it on private networks. Then connect ATEM Software Control to 127.0.0.1.</p>

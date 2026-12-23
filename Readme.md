@@ -13,6 +13,9 @@
 
 A Mac app, and a version for Windows and Linux controlled from a web browser, that pretends to be a Blackmagic Design ATEM switcher, so you can use ATEM Software Control without the hardware. Pick from 15 real switcher models, upload stills to the media pool, and change multiview settings; the simulator answers the way the switcher would and shows you what it received.
 
+> [!IMPORTANT]
+> **Install ATEM Software Control first.** The simulator plays the part of the switcher; you operate it from ATEM Software Control, Blackmagic Design's own free app, which isn't included. [Get it from Blackmagic Design](https://www.blackmagicdesign.com/support/family/atem-live-production-switchers). It runs on macOS and Windows only: if the simulator is on Linux, connect to it from a Mac or Windows computer on the same network.
+
 ![ATEM Software Control connected to the simulator, acting as an ATEM Mini Extreme ISO G2](Screenshots/software-control-switcher.png)
 
 ![The simulator window, acting as an ATEM Mini Extreme ISO G2](Screenshots/simulator-window.png)
@@ -107,10 +110,10 @@ The rest of what the simulator does (macros, the startup state, flying keys, clo
 
 ## Requirements
 
+- [ATEM Software Control](https://www.blackmagicdesign.com/support/family/atem-live-production-switchers), already installed, on the same computer or another Mac or Windows computer on the network. The bundled models were checked with version 11.0.2.
 - The Mac app: macOS 13 or later.
 - The Windows download: 64-bit Windows 10 or 11.
 - To build from source: Swift 5.9 or later. On a Mac the Xcode Command Line Tools are enough (`xcode-select --install`); Linux and Windows need the Swift toolchain from [swift.org](https://www.swift.org/install/).
-- ATEM Software Control. The bundled models were checked with version 11.0.2.
 
 ## Download
 
