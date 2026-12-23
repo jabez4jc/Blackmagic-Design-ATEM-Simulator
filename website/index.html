@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATEM Simulator: run an ATEM switcher without the hardware</title>
+<meta name="description" content="A free, open-source app that stands in for a Blackmagic Design ATEM switcher. Connect ATEM Software Control and learn, rehearse and build macros on 15 models. For macOS, Windows and Linux.">
+<link rel="canonical" href="https://atem-simulator.simplifyed.in/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://atem-simulator.simplifyed.in/">
+<meta property="og:title" content="ATEM Simulator">
+<meta property="og:description" content="Run an ATEM switcher without the hardware. Free and open source, for macOS, Windows and Linux.">
+<meta property="og:image" content="https://atem-simulator.simplifyed.in/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#eceef1">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ATEM Simulator","applicationCategory":"MultimediaApplication","operatingSystem":"macOS 13 or later, Windows 10 or 11 (64-bit), Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/blob/master/LICENSE","url":"https://atem-simulator.simplifyed.in/"}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top wrap">
+	<a class="brand" href="/"><img src="icon.png" alt="" width="36" height="36">ATEM Simulator</a>
+	<nav aria-label="Page">
+		<a href="#features">Features</a>
+		<a href="#download">Download</a>
+		<a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator">GitHub</a>
+	</nav>
+</header>
+
+<main id="main">
+
+<section class="hero wrap">
+	<div class="pitch">
+		<h1>Run an ATEM without the hardware</h1>
+		<p class="lead">ATEM Simulator is a free, open-source stand-in for a Blackmagic Design switcher. Connect ATEM Software Control to it, then cut, key, record and build macros as if the switcher were on your desk.</p>
+		<div class="actions" id="hero-downloads">
+			<a class="button" id="hero-mac" data-download="mac" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-1.3.1.zip">Download for Mac</a>
+			<a class="button" id="hero-windows" data-download="windows" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-Windows-1.3.1.zip">Download for Windows</a>
+		</div>
+		<p class="fine">Version <span data-version>1.3.1</span>. No account, no trial and no paid tier. <a href="#linux">On Linux, build it from source.</a></p>
+	</div>
+
+	<div class="demo">
+		<fieldset id="panel" disabled>
+			<legend class="sr">Try the switcher</legend>
+			<div class="demo-head">
+				<label for="model">Simulating</label>
+				<select id="model"><option>ATEM Television Studio HD8</option></select>
+			</div>
+			<iframe id="demo-frame" src="demo/" title="Live multiview of the simulated switcher" allow="fullscreen"></iframe>
+			<div class="desk">
+				<div class="bus" role="group" aria-labelledby="program-label"><span id="program-label">Program</span><div class="keys pgm" id="program-bus"></div></div>
+				<div class="bus" role="group" aria-labelledby="preview-label"><span id="preview-label">Preview</span><div class="keys pvw" id="preview-bus"></div></div>
+				<div class="bus transition"><span>Transition</span>
+					<div class="keys">
+						<button class="key style" type="button" data-style="mix" aria-pressed="true">MIX</button>
+						<button class="key style" type="button" data-style="dip">DIP</button>
+						<button class="key style" type="button" data-style="wipe">WIPE</button>
+						<button class="key style" type="button" data-style="dve">DVE</button>
+						<button class="key" type="button" id="cut">CUT</button>
+						<button class="key live" type="button" id="auto">AUTO</button>
+						<button class="key live" type="button" id="key1" aria-label="Key 1 on air">KEY 1</button>
+						<button class="key live" type="button" id="ftb" aria-label="Fade to black">FTB</button>
+					</div>
+				</div>
+				<div class="bus"><label for="tbar">T-bar</label><input id="tbar" type="range" min="0" max="100" step="0.5" value="0"></div>
+			</div>
+		</fieldset>
+		<p class="fine">This multiview is drawn by the app's own code, running in your browser. Pick a preview source, then press Auto.</p>
+		<noscript><p class="fine">The demo needs JavaScript. Everything else on this page works without it.</p></noscript>
+	</div>
+</section>
+
+<section class="pages wrap" id="features">
+	<div class="intro">
+		<h2>ATEM Software Control connects as it would to the real thing</h2>
+		<p>These are screenshots of Blackmagic's own ATEM Software Control 11.0.2, connected to the simulator.</p>
+	</div>
+	<div class="viewer">
+		<div class="tabs" role="tablist" aria-label="Pages of ATEM Software Control">
+			<button role="tab" type="button" id="t-switcher" aria-controls="p-switcher">Switcher</button>
+			<button role="tab" type="button" id="t-media" aria-controls="p-media">Media</button>
+			<button role="tab" type="button" id="t-audio" aria-controls="p-audio">Audio</button>
+			<button role="tab" type="button" id="t-camera" aria-controls="p-camera">Camera</button>
+			<button role="tab" type="button" id="t-stream" aria-controls="p-stream">Live stream</button>
+			<button role="tab" type="button" id="t-record" aria-controls="p-record">Record</button>
+			<button role="tab" type="button" id="t-hyperdeck" aria-controls="p-hyperdeck">HyperDeck</button>
+			<button role="tab" type="button" id="t-settings" aria-controls="p-settings">Settings</button>
+		</div>
+		<div class="panels">
+			<figure role="tabpanel" id="p-switcher" aria-labelledby="t-switcher">
+				<img src="screenshots/software-control-keys.png" width="1360" height="784" loading="lazy" alt="The Switcher page with Camera 3 on program, Camera 7 on preview and Key 1 on air">
+				<figcaption>Cut, Auto, the T-bar, fade to black, four upstream keys and both downstream keys all work, and tally follows program and preview.</figcaption>
+			</figure>
+			<figure role="tabpanel" id="p-media" aria-labelledby="t-media">
+				<img src="screenshots/software-control-media.png" width="1360" height="784" loading="lazy" alt="The Media page with an uploaded still in slot 1">
+				<figcaption>Upload stills and clips to the media pool. The simulator decodes what arrives and shows it, so you can check exactly what was sent.</figcaption>
+			</figure>
+			<figure role="tabpanel" id="p-audio" aria-labelledby="t-audio">
+				<img src="screenshots/software-control-audio.png" width="1360" height="784" loading="lazy" alt="The Audio page with level meters moving on every input">
+				<figcaption>Every source carries a simulated signal. Meters update ten times a second and follow gain, faders, on and audio-follow-video.</figcaption>
+			</figure>
+			<figure role="tabpanel" id="p-camera" aria-labelledby="t-camera">
+				<img src="screenshots/software-control-camera.png" width="1360" height="784" loading="lazy" alt="The Camera page with controls for the simulated cameras">
+				<figcaption>Change lens, video and colour correction settings. Each change is reported to every connected controller, as when a camera confirms it.</figcaption>
+			</figure>
+			<figure role="tabpanel" id="p-stream" aria-labelledby="t-stream">
+				<img src="screenshots/software-control-stream.png" width="1360" height="784" loading="lazy" alt="The Output panel with a live stream on air">
+				<figcaption>Go on air and the stream starts, runs and stops as it does on a switcher, with the duration counting. Nothing leaves your computer.</figcaption>
+			</figure>
+			<figure role="tabpanel" id="p-record" aria-labelledby="t-record">
+				<img src="screenshots/software-control-record.png" width="1360" height="784" loading="lazy" alt="The Output panel recording while streaming">
+				<figcaption>Record, switch disks and watch the remaining time count down. No file is written.</figcaption>
+			</figure>
+			<figure role="tabpanel" id="p-hyperdeck" aria-labelledby="t-hyperdeck">
+				<img src="screenshots/software-control-hyperdeck.png" width="1360" height="668" loading="lazy" alt="The HyperDeck panel playing a clip">
+				<figcaption>Choose a clip, then play, stop, shuttle, jog, cue and loop it. With auto roll on, cutting the deck to program starts it.</figcaption>
+			</figure>
+			<figure role="tabpanel" id="p-settings" aria-labelledby="t-settings" class="narrow">
+				<img src="screenshots/software-control-settings-multiview.png" width="870" height="740" loading="lazy" alt="The Multiview settings dialog">
+				<figcaption>Lay out each multiview, label the inputs, set the video standard. Changes go back to every controller, and the simulator's multiview follows them.</figcaption>
+			</figure>
+		</div>
+	</div>
+</section>
+
+<section class="models">
+	<div class="wrap">
+		<div class="intro">
+			<h2>15 switchers, from the Mini to the Constellation 8K</h2>
+			<p>Each model replays what a real switcher sent when ATEM Software Control connected to it, so you get that model's mix effects, inputs, keyers and settings. You can pick any of them in the demo above.</p>
+		</div>
+		<dl class="families">
+			<div><dt>ATEM Mini</dt><dd>Mini</dd><dd>Mini Pro ISO</dd><dd>Mini Extreme</dd><dd>Mini Extreme ISO</dd><dd>Mini Extreme ISO G2</dd></div>
+			<div><dt>ATEM SDI</dt><dd>SDI Extreme ISO</dd></div>
+			<div><dt>Television Studio</dt><dd>Television Studio HD</dd><dd>Television Studio HD8</dd><dd>Television Studio 4K8</dd></div>
+			<div><dt>Production and Broadcast Studio</dt><dd>1 M/E Production Studio 4K</dd><dd>2 M/E Production Studio 4K</dd><dd>4 M/E Broadcast Studio 4K</dd></div>
+			<div><dt>Constellation</dt><dd>2 M/E Constellation HD</dd><dd>4 M/E Constellation 4K</dd><dd>Constellation 8K</dd></div>
+		</dl>
+	</div>
+</section>
+
+<section class="outputs wrap">
+	<figure>
+		<img src="screenshots/browser-multiview.png" width="960" height="540" loading="lazy" alt="A multiview with a still and two videos playing on cameras 2, 3 and 5">
+		<figcaption>Files on inputs 2, 3 and 5, test pictures on the rest.</figcaption>
+	</figure>
+	<div>
+		<h2>Put your own pictures on the inputs</h2>
+		<p>Every input starts with a moving test picture. Swap in a video file, or on a Mac a connected camera, and it appears everywhere that input does: in the multiview, on program, in keys and in SuperSource boxes.</p>
+		<p>Any device on your network can open the multiviews, program, preview and auxes in a browser. Prop up a tablet and you have a program monitor.</p>
+	</div>
+</section>
+
+<section class="platforms wrap">
+	<div>
+		<h2>An app on the Mac, a web page everywhere else</h2>
+		<p>On a Mac, one window holds the model, the addresses to connect to, the media pool and the inputs. The multiview, program, preview and auxes each open in a window of their own.</p>
+		<p>On Windows and Linux, the simulator opens a control page in your browser that does the same job. Drop a file on an input to use it.</p>
+		<p>Only the computer it runs on can change settings, unless you allow others.</p>
+	</div>
+	<figure><img src="screenshots/simulator-window.png" width="560" height="864" loading="lazy" alt="The simulator's window on a Mac"><figcaption>Mac</figcaption></figure>
+	<figure><img src="screenshots/control-page.png" width="640" height="1280" loading="lazy" alt="The control page in a web browser"><figcaption>Windows and Linux</figcaption></figure>
+</section>
+
+<section class="macros">
+	<div class="wrap">
+		<div class="intro">
+			<h2>Build macros at home, take them to the switcher</h2>
+			<p>Macros save in Blackmagic's own file format, so they can move from the simulator to the switcher at your venue.</p>
+		</div>
+		<ol>
+			<li><b>Match the model.</b> Start the simulator as the same model as the real switcher, so inputs and features line up.</li>
+			<li><b>Record.</b> Connect ATEM Software Control and record your macros, with timed pauses and user waits.</li>
+			<li><b>Save.</b> Choose File, then Save As. The macros go into an XML file with the rest of the settings.</li>
+			<li><b>Back up.</b> Connect to the real switcher and save its current settings first.</li>
+			<li><b>Restore only the macros.</b> Choose File, then Restore, and tick just Macros.</li>
+		</ol>
+		<p class="fine">Common macro steps are saved; others run in the simulator but are left out of the file. Restoring to real hardware hasn't been tested yet, so run each macro once before you rely on it.</p>
+	</div>
+</section>
+
+<section class="everything wrap" id="everything">
+	<h2>Everything it simulates</h2>
+	<div class="groups">
+		<section><h3>Switching</h3><dl>
+			<dt>Cut, Auto and T-bar</dt><dd>Run frame by frame at the model's frame rate, for the rate you set.</dd>
+			<dt>Transitions</dt><dd>Mix, dip, wipe, DVE and stinger, with flip-flop, reverse and preview transition.</dd>
+			<dt>Fade to black</dt><dd>With its own rate, or as a straight cut.</dd>
+			<dt>Tally</dt><dd>By input and by source, including keys, transitions and SuperSource.</dd>
+		</dl></section>
+		<section><h3>Keys and SuperSource</h3><dl>
+			<dt>Upstream keys</dt><dd>Luma, chroma, pattern (all 18) and DVE, with masks and borders.</dd>
+			<dt>Chroma key</dt><dd>Sample a colour from the picture, then adjust edge, spill and flare.</dd>
+			<dt>Flying keys</dt><dd>Store keyframes A and B, then run to them, to full screen or off screen.</dd>
+			<dt>Downstream keys</dt><dd>On air, auto, tie and rate.</dd>
+			<dt>SuperSource</dt><dd>Boxes with crop, borders, art and presets.</dd>
+		</dl></section>
+		<section><h3>Multiview</h3><dl>
+			<dt>Layouts</dt><dd>Window sources, labels, borders, meters, safe area and program/preview swap.</dd>
+			<dt>Output windows</dt><dd>Multiviews, program, preview and auxes, full size.</dd>
+			<dt>Browser view</dt><dd>The same outputs on any device on your network.</dd>
+			<dt>Aux outputs</dt><dd>Route any source, or a whole multiview.</dd>
+		</dl></section>
+		<section><h3>Media</h3><dl>
+			<dt>Stills</dt><dd>Upload, download, rename and clear, with thumbnails.</dd>
+			<dt>Clips</dt><dd>Upload and play frame by frame, looping or once.</dd>
+			<dt>Capture Still</dt><dd>Stores program in the first free slot.</dd>
+			<dt>Media players</dt><dd>Stills or clips, and stinger transitions with preroll.</dd>
+		</dl></section>
+		<section><h3>Audio</h3><dl>
+			<dt>Level meters</dt><dd>On Fairlight and classic mixers.</dd>
+			<dt>Mixer</dt><dd>Gain, faders, mix options, equaliser and dynamics settings.</dd>
+			<dt>TV studio audio</dt><dd>Mix-minus, talkback and audio routing, on models that have them.</dd>
+		</dl></section>
+		<section><h3>Recording and playback</h3><dl>
+			<dt>Record</dt><dd>With durations, disks and time remaining.</dd>
+			<dt>Live stream</dt><dd>On air and off, with bitrates and duration.</dd>
+			<dt>HyperDeck</dt><dd>Clip choice, transport, cue, jog and auto roll.</dd>
+		</dl></section>
+		<section><h3>Macros and state</h3><dl>
+			<dt>Macros</dt><dd>Record, run, loop, stop, continue, rename, delete, save and restore. Kept through restarts.</dd>
+			<dt>Startup state</dt><dd>Save a model's settings and start from them next time.</dd>
+			<dt>Clocks</dt><dd>Timecode, and the display clock on models that have one.</dd>
+			<dt>Resets</dt><dd>Equaliser, dynamics, chroma, peaks, names and routing.</dd>
+		</dl></section>
+		<section><h3>Cameras and sources</h3><dl>
+			<dt>Camera control</dt><dd>Lens, video and colour correction.</dd>
+			<dt>VISCA cameras</dt><dd>Add, assign and remove IP cameras. Addresses are really pinged.</dd>
+			<dt>Remote sources</dt><dd>Add, rename, key, enable and link to an input.</dd>
+		</dl></section>
+		<section><h3>Connections</h3><dl>
+			<dt>Several controllers</dt><dd>Connect at once. Each sees the others' changes.</dd>
+			<dt>Network discovery</dt><dd>On a Mac, it's listed in ATEM Software Control like a real switcher.</dd>
+			<dt>Third-party controllers</dt><dd>Apps that speak the ATEM protocol connect by IP address.</dd>
+		</dl></section>
+	</div>
+
+	<div class="limits">
+		<h3>What it doesn't do</h3>
+		<ul>
+			<li>It isn't a video mixer. Its pictures appear in its own windows and browser pages, not on a video output.</li>
+			<li>It makes no sound, streams nothing and writes no recordings.</li>
+			<li>Remote sources, VISCA cameras and HyperDecks can be set up, but none delivers a picture.</li>
+			<li>Keys and DVE moves are close approximations, not Blackmagic's exact rendering.</li>
+			<li>Features newer than a model's recorded firmware are missing.</li>
+		</ul>
+		<p><a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator#limitations">Read the full list of limitations</a></p>
+	</div>
+</section>
+
+<section class="download" id="download">
+	<div class="wrap">
+		<h2>Download it free</h2>
+		<p class="lead">You'll also need ATEM Software Control, a free download from Blackmagic Design.</p>
+		<div class="get">
+			<h3>Mac</h3>
+			<div>
+				<p>macOS 13 or later, on Apple silicon or Intel. Unzip it and drag it to Applications.</p>
+				<details><summary>First launch on a Mac</summary>
+					<p>The app isn't notarized by Apple, so macOS blocks it the first time.</p>
+					<p>On macOS 15 or later, try to open it, then go to System Settings, Privacy &amp; Security, and click Open Anyway. On macOS 13 and 14, Control-click the app and choose Open.</p>
+				</details>
+			</div>
+			<a class="button" data-download="mac" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-1.3.1.zip">Download for Mac</a>
+			<span class="size" data-size="mac">6 MB</span>
+		</div>
+		<div class="get">
+			<h3>Windows</h3>
+			<div>
+				<p>64-bit Windows 10 or 11. Unzip it and double-click ATEM Simulator.exe. Nothing else to install.</p>
+				<details><summary>First launch on Windows</summary>
+					<p>The program isn't code signed, so Windows may show "Windows protected your PC". Click More info, then Run anyway.</p>
+					<p>When Windows Firewall asks, allow it on private networks. Then connect ATEM Software Control to 127.0.0.1.</p>
+				</details>
+			</div>
+			<a class="button" data-download="windows" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases/download/v1.3.1/ATEM-Simulator-Windows-1.3.1.zip">Download for Windows</a>
+			<span class="size" data-size="windows">30 MB</span>
+		</div>
+		<div class="get" id="linux">
+			<h3>Linux</h3>
+			<div>
+				<p>Build it with Swift 5.9 or later. This also works on a Mac or Windows.</p>
+				<pre tabindex="0"><code>git clone https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator.git
+cd Blackmagic-Design-ATEM-Simulator
+swift run -c release AtemSimulatorHeadless</code></pre>
+			</div>
+			<a class="button plain" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator#on-windows-and-linux">Read the guide</a>
+		</div>
+		<p class="fine"><a href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/releases">All releases and checksums</a></p>
+	</div>
+</section>
+
+<section class="open wrap">
+	<h2>Open source under the MIT licence</h2>
+	<p>Use it at work, at church or in a classroom, change it, and pass it on. All of the code is on GitHub, and every change is checked automatically on macOS, Windows and Linux.</p>
+	<div class="actions">
+		<a class="button plain" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator">View the code</a>
+		<a class="button plain" href="https://github.com/jabez4jc/Blackmagic-Design-ATEM-Simulator/issues">Report a problem</a>
+	</div>
+</section>
+
+</main>
+
+<footer class="wrap">
+	<p>ATEM Simulator isn't affiliated with or endorsed by Blackmagic Design. ATEM, ATEM Software Control and HyperDeck are products of Blackmagic Design.</p>
+	<p>Built on <a href="https://github.com/Dev1an/Swift-Atem">Swift-Atem</a> by Damiaan Dufaux, with switcher recordings from <a href="https://github.com/Sofie-Automation/sofie-atem-connection">Sofie atem-connection</a>.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

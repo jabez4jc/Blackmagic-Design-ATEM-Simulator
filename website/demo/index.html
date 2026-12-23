@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ATEM Simulator demo picture</title>
+<style>
+	html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+	#screen { position: absolute; display: block; }
+	/* viewer.js fills these in; the page around the demo has controls of its own. */
+	#bar, #status { display: none !important; }
+</style>
+</head>
+<body>
+<div id="bar"><select id="view" aria-label="Output"></select><span id="model"></span><a id="controls"></a><button id="fullscreen" type="button">Full screen</button></div>
+<canvas id="screen" role="img" aria-label="The simulated switcher's multiview, following the panel beside it"></canvas>
+<div id="status"></div>
+<script src="switcher.js"></script>
+<!-- The app's own drawing code, unchanged: Sources/Simulation/Web/viewer.js, copied here by website/Dockerfile. -->
+<script src="viewer.js"></script>
+</body>
+</html>
