@@ -1,13 +1,13 @@
 #!/bin/bash
 # Builds "ATEM Simulator.app" (universal: Apple Silicon and Intel) and a zip of it in dist/.
 #
-#     Scripts/make-app.sh [version]        version defaults to 1.4.1
+#     Scripts/make-app.sh [version]        version defaults to 1.4.2
 #
 # The app is signed ad hoc, not with an Apple Developer ID, so it isn't notarized: macOS asks users to confirm the
 # first launch (see "Download" in the Readme). Needs only the Xcode Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version="${1:-1.4.1}"
+version="${1:-1.4.2}"
 app="dist/ATEM Simulator.app"
 
 # One build for each architecture, joined with lipo: SwiftPM's --arch with two architectures needs Xcode's xcbuild.
@@ -48,6 +48,7 @@ PLIST
 
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
-ditto -c -k --keepParent "$app" "dist/ATEM-Simulator-$version.zip"
+# Without extended attributes: unzip would turn them into files that break the signature.
+ditto -c -k --norsrc --noextattr --keepParent "$app" "dist/ATEM-Simulator-$version.zip"
 lipo -archs "$app/Contents/MacOS/AtemSimulator"
 echo "dist/ATEM-Simulator-$version.zip"
