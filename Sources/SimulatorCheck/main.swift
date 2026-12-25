@@ -41,6 +41,9 @@ for model in SwitcherModel.all {
 	check((state.all("PrgI") + state.all("PrvI")).allSatisfy { $0[2] == 0 && $0[3] == 1 } && (state.all("KeOn").map { $0[2] } + state.all("DskS").map { $0[1] }).allSatisfy { $0 == 0 }
 	      && state["SRSU"].map { $0[576 ..< 1088].allSatisfy { $0 == 0 } } ?? true,
 	      "\(model.name)'s recording has its owner's switching state or stream key: run Scripts/restore-factory-state.py")
+	// Nor names its owner gave to disks and HyperDeck clips. RTMD: disk, time left, status, name at 10. RXCS: deck, clip, name at 4.
+	let names = (state.all("RTMD").map { $0[10...] } + state.all("RXCS").map { $0[4...] }).map { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+	check(names.allSatisfy { ["Internal", "Disk", "Clip"].contains($0.split(separator: " ").first) }, "\(model.name)'s disks or clips have their owner's names \(names): run Scripts/restore-factory-state.py")
 	for at in stride(from: 2, to: tally.count - 2, by: 3).prefix(Int(tally.integer(at: Slot(0, 2)))) {
 		let source = UInt16(tally.integer(at: Slot(at, 2)))
 		check(tally[at + 2] & 3 == (picture.onProgram.contains(source) ? 1 : 0) | (picture.onPreview.contains(source) ? 2 : 0),

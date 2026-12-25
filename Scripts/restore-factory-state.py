@@ -9,7 +9,8 @@ The recordings come from working studios. This undoes what their owners had chan
 - what was on program and preview, keys and downstream keys on air, tied or masked, the next transition, transition rates
   and settings, key types, sources and settings, and SuperSource boxes;
 - macros and stills, which a recording has the names of but not the contents, the recording file name, stream keys, and remote sources' keys
-  and internet address.
+  and internet address;
+- the names of the recording disks and of the clips on HyperDecks.
 The factory values are the ones most recordings have. Aux outputs, multiviews, audio and cameras stay as recorded.
 Run it after adding a recording; running it again changes nothing. SimulatorCheck fails on a recording that needs it.
 """
@@ -142,6 +143,14 @@ def factory(title, data, rate, pre_multiplied, small_dve):
     if title == "RIMs":  # ID, key, name ("Remote Camera 1")
         name = text(data[68:132])
         return [(4, f"sim{name[-1]}-0000-0000-0000".encode().ljust(64, b"\0") + name.encode().ljust(64, b"\0"))]
+    if title == "SAth":  # streaming user name and password
+        return [(0, bytes(128))]
+    if title == "RTMD" and text(data[10:74]) != "Internal":  # disk, time left, status, volume name
+        return [(10, f"Disk {1 if data[:4] in (bytes(4), bytes([0, 0, 0, 1])) else 2}".encode().ljust(64, b"\0"))]
+    if title == "RXCS":  # deck, clip, clip name
+        return [(4, f"Clip {int.from_bytes(data[2:4], 'big') + 1}.mov".encode().ljust(64, b"\0"))]
+    if title == "RXHI":  # deck, model
+        return [(2, text(data[2:66]).encode().ljust(64, b"\0"))]
     if title == "RILo":  # ID, name, model
         return [(4, b"".join(text(data[at:at + 64]).encode().ljust(64, b"\0") for at in (4, 68)))]
     return []

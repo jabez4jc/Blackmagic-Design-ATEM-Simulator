@@ -292,7 +292,7 @@ Quit the app first, because both use UDP port 9910, and quit ATEM Software Contr
 
 ## Adding a recording
 
-Recordings come from switchers in use. After adding one, run `Scripts/restore-factory-state.py`: it puts back a new switcher's input names, program and preview, keys, transitions and SuperSource boxes, and removes the owner's macros, stills, recording file name and stream key. `SimulatorCheck` fails until it's done.
+Recordings come from switchers in use. After adding one, run `Scripts/restore-factory-state.py`: it puts back a new switcher's input names, program and preview, keys, transitions and SuperSource boxes, and removes the owner's macros, stills, stream key, and the names of their recordings, disks and HyperDeck clips. `SimulatorCheck` fails until it's done.
 
 ## Regenerating the settings table
 
