@@ -29,18 +29,18 @@ public func simulateSwitcher(
 	savedMacros: URL = StartupState.macrosFolder,
 	onStill: @escaping (Still) -> Void,
 	onPicture: @escaping (SwitcherPicture) -> Void = { _ in },
-	captureProgram: ((_ done: @escaping (_ rgba: Data) -> Void) -> Void)? = nil,
+	captureProgram: ((_ done: @escaping (_ rgba: Data?) -> Void) -> Void)? = nil,
 	sampleColour: ((_ fill: UInt16, _ box: SwitcherPicture.Sample, _ done: @escaping (_ red: Double, _ green: Double, _ blue: Double) -> Void) -> Void)? = nil
 ) {
 	let startup = StartupState(folder: startupStates, model: model)
 	let recording = startup.load() ?? model.initialState
-	let state = SwitcherState(recording: recording, protocolVersion: model.protocolNumber)
+	let state = SwitcherState(recording: recording, protocolVersion: model.protocolNumber, hasOneDVE: model.hasOneDVE)
 	assert(state.packets == recording, "the untouched state must replay the recording byte for byte")
 	controllers.sendOnConnect { state.packets }
 	// SRsv / SRcl: mode (always 0). Save or clear the startup state.
 	controllers.when(title: "SRsv") { _, _ in try? startup.save(state) }
 	controllers.when(title: "SRcl") { _, _ in startup.clear() }
-	var mediaPlayers: RepeatedTask?
+	var mediaPlayers = false
 	var transitions: Transitions?
 	var hyperDecks: HyperDecks?
 	var changed: () -> Void = {}
@@ -48,12 +48,13 @@ public func simulateSwitcher(
 	var sampled = [[UInt64]: (fill: UInt16, box: SwitcherPicture.Sample)]()
 	changed = {
 		// Setup isn't on the event loop, so the media players start with the first change, which is.
-		if mediaPlayers == nil, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
-			mediaPlayers = simulateMediaPlayers(controllers, state: state, frameRate: model.frameRate, on: loop, onChange: changed)
+		if !mediaPlayers, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
+			simulateMediaPlayers(controllers, state: state, on: loop, onChange: changed)
+			mediaPlayers = true
 		}
 		transitions?.settle()
-		hyperDecks?.programChanged()
 		let picture = SwitcherPicture.of(state)
+		hyperDecks?.programChanged(picture.onProgram)
 		// An advanced chroma key that's sampling takes its key colour from under the box whenever the box or fill changes.
 		if let sampleColour, let loop = MultiThreadedEventLoopGroup.currentEventLoop {
 			for (me, keys) in picture.keys {
@@ -78,13 +79,14 @@ public func simulateSwitcher(
 			}
 		}
 		updateTally(controllers, state: state, picture: picture)
+		updateAudioTally(controllers, state: state, onProgram: picture.onProgram)
 		onPicture(picture)
 	}
 	changed()
 	simulateSettings(controllers, state: state, onChange: changed)
 	simulateMultiview(controllers, state: state, onChange: changed)
-	transitions = Transitions(controllers, state: state, frameRate: model.frameRate, onChange: changed)
-	let macros = Macros(controllers, state: state, frameRate: model.frameRate,
+	transitions = Transitions(controllers, state: state, onChange: changed)
+	let macros = Macros(controllers, state: state,
 	                    saved: savedMacros.appending(path: model.name + ".data"), onChange: changed)
 	_ = RecordingAndStreaming(controllers, state: state, onChange: changed)
 	_ = AudioMeters(controllers, state: state)
@@ -92,8 +94,8 @@ public func simulateSwitcher(
 	simulateResets(controllers, state: state, onChange: changed)
 	simulateRemoteSources(controllers, state: state, onChange: changed)
 	simulateVisca(controllers, state: state, onChange: changed)
-	_ = Clocks(controllers, state: state, frameRate: model.frameRate, onChange: changed)
-	_ = FlyKeys(controllers, state: state, frameRate: model.frameRate, onChange: changed)
+	_ = Clocks(controllers, state: state, onChange: changed)
+	_ = FlyKeys(controllers, state: state, onChange: changed)
 	hyperDecks = HyperDecks(controllers, state: state, onChange: changed)
 
 	// Media pool upload: lock the store, request chunks until the image is complete, then announce the filled slot.
@@ -106,7 +108,7 @@ public func simulateSwitcher(
 		if locking { connection.send(Did.ObtainLock(store: request.store)) }
 		controllers.send(Did.ChangeLock(store: request.store, isLocked: locking))
 	}
-	let uploads = StillUploads(state: state, onStill: onStill, frameSize: model.frameSize, macros: macros)
+	let uploads = StillUploads(state: state, onStill: onStill, macros: macros)
 	controllers.when { (start: Do.StartDataTransfer, connection) in
 		uploads.start(start, from: connection)
 	}
@@ -128,27 +130,25 @@ public func simulateSwitcher(
 		guard data.count >= 2 else { return }
 		uploads.cancelDownload(UInt16(data[data.startIndex]) << 8 | UInt16(data[data.startIndex + 1]))
 	}
-	simulateMediaPool(controllers, state: state, uploads: uploads, frameSize: model.frameSize, captureProgram: captureProgram)
+	simulateMediaPool(controllers, state: state, uploads: uploads, captureProgram: captureProgram, onChange: changed)
 }
 
-/// Still capture and clearing stills and clips. `captureProgram` supplies the program picture as RGBA at the frame
-/// size, from any thread; without it a capture is mid grey.
+/// Still capture, clearing stills and clips, and the video standard, which erases them. `captureProgram` supplies the
+/// program picture as RGBA at the frame size, from any thread; without one a capture is mid grey.
 func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState, uploads: StillUploads,
-                       frameSize: (width: Int, height: Int), captureProgram: ((@escaping (Data) -> Void) -> Void)?) {
+                       captureProgram: ((@escaping (Data?) -> Void) -> Void)?, onChange: @escaping () -> Void) {
 	// Capt: capture program into the first free still slot, named as a switcher names it.
 	controllers.when(title: "Capt") { _, _ in
 		let loop = MultiThreadedEventLoopGroup.currentEventLoop!
-		let store = { (rgba: Data) in
+		let store = { (rgba: Data?) in
 			loop.execute {
 				guard let slot = uploads.freeSlot else { return }
-				uploads.store(slot: slot, name: "Capture \(slot + 1)", rgba: rgba, broadcastTo: controllers)
+				let (width, height) = state.frameSize
+				let grey = [UInt32](repeating: UInt32(littleEndian: 0xff80_8080), count: width * height).withUnsafeBytes { Data($0) }
+				uploads.store(slot: slot, name: "Capture \(slot + 1)", rgba: rgba ?? grey, broadcastTo: controllers)
 			}
 		}
-		if let captureProgram {
-			captureProgram(store)
-		} else {
-			store(Data([128, 128, 128, 255].repeated(frameSize.width * frameSize.height)))
-		}
+		if let captureProgram { captureProgram(store) } else { store(nil) }
 	}
 	// CSTL: still slot.
 	controllers.when(title: "CSTL") { data, _ in
@@ -192,11 +192,23 @@ func simulateMediaPool(_ controllers: SwitcherConnections, state: SwitcherState,
 	}
 	// CLMP: no fields. Empties every still and clip. Not in atem-connection; read from BMDSwitcherAPI's
 	// CBMDSwitcherMediaPool::Clear.
-	controllers.when(title: "CLMP") { _, _ in
+	func clearAll() {
 		for still in state.all("MPfe") where still.count >= 5 && still[0] == 0 && still[4] != 0 {
 			uploads.clear(slot: UInt16(still.integer(at: Slot(2, 2))), broadcastTo: controllers)
 		}
 		for clip in state.all("MPCS") where clip.count >= 2 && clip[1] != 0 { clear(clip: clip[0]) }
+	}
+	controllers.when(title: "CLMP") { _, _ in clearAll() }
+	// CVdM: video mode → VidM, when the switcher has it (_VMC: count (UInt16), -, -, then 13 bytes a mode, the mode
+	// first). It erases the media pool on switchers with clips, and on the others when the picture size or scan changes,
+	// as BMDSwitcherAPI's DoesVideoModeChangeClearMediaPool answers for every model.
+	controllers.when(title: "CVdM") { data, _ in
+		guard let mode = data.first, let current = state["VidM"]?.first, mode != current, let modes = state["_VMC"], modes.count >= 4,
+		      stride(from: 4, to: min(modes.count, 4 + 13 * Int(modes.integer(at: Slot(0, 2)))), by: 13).contains(where: { modes[$0] == mode }) else { return }
+		let old = state.frameSize, interlaced: Set<UInt8> = [6, 7, 29]
+		controllers.send(title: "VidM", data: state.update("VidM", index: [], length: 4) { $0[0] = mode })
+		if !state.all("MPCS").isEmpty || state.frameSize != old || interlaced.contains(mode) != interlaced.contains(current) { clearAll() }
+		onChange()
 	}
 	// SMPC: mask, clip, name (64), frame count (UInt16) → MPCS. A frame count over the clip's share of the media pool
 	// split (MPSp) is refused.
@@ -240,28 +252,10 @@ func clipLength(_ state: SwitcherState, clip: Int) -> Int? {
 	return Int(split.integer(at: Slot(clip * 2, 2)))
 }
 
-/// Tally from M/E 1, as a switcher's tally output gives it. Program: its program source, preview too during a transition,
-/// keys and downstream keys on air. Preview: its preview source and the keys on preview after the next transition.
-/// SuperSource brings its art and boxes. TlIn: count, then per input bit 0 program, bit 1 preview. TlSr: count, then source
-/// (UInt16) and the same bits per source. Sent only when they change.
+/// Tally as a switcher's tally output gives it. TlIn: count, then per input bit 0 program, bit 1 preview. TlSr: count, then
+/// source (UInt16) and the same bits per source. Sent only when they change.
 func updateTally(_ controllers: SwitcherConnections, state: SwitcherState, picture: SwitcherPicture) {
-	var program = Set<UInt16>(), preview = Set<UInt16>()
-	if let source = picture.program[0] { program.insert(source) }
-	if let source = picture.preview[0] {
-		preview.insert(source)
-		if picture.transitions[0] != nil { program.insert(source) }
-	}
-	for (n, key) in (picture.keys[0] ?? []).enumerated() {
-		if key.onAir { program.insert(key.fill) }
-		if key.onAir != ((picture.nextKeys[0] ?? 0) >> n & 1 != 0) { preview.insert(key.fill) }
-	}
-	for key in picture.downstreamKeys where key.amount > 0 { program.insert(key.fill) }
-	let withSuperSource = { (sources: Set<UInt16>) -> Set<UInt16> in
-		guard sources.contains(6000), let superSource = picture.superSources[0] else { return sources }
-		return sources.union([superSource.art] + superSource.boxes.map(\.source))
-	}
-	(program, preview) = (withSuperSource(program), withSuperSource(preview))
-	let flags = { (source: UInt16) -> UInt8 in (program.contains(source) ? 1 : 0) | (preview.contains(source) ? 2 : 0) }
+	let flags = { (source: UInt16) -> UInt8 in (picture.onProgram.contains(source) ? 1 : 0) | (picture.onPreview.contains(source) ? 2 : 0) }
 
 	if let inputs = state["TlIn"], inputs.count >= 2 {
 		let count = Int(inputs.integer(at: Slot(0, 2)))
@@ -280,10 +274,8 @@ func updateTally(_ controllers: SwitcherConnections, state: SwitcherState, pictu
 /// Media players playing a clip advance a frame each frame, then loop or stop at its last frame, and tell controllers.
 /// RCPS: player, playing, loop, at beginning, clip frame (UInt16). MPCE: player, type (2 clip), still, clip.
 /// MPCS: clip, used, name (64), frame count (UInt16).
-func simulateMediaPlayers(_ controllers: SwitcherConnections, state: SwitcherState, frameRate: Double,
-                          on loop: EventLoop, onChange: @escaping () -> Void) -> RepeatedTask {
-	let frame = TimeAmount.nanoseconds(Int64(1_000_000_000 / frameRate))
-	return loop.scheduleRepeatedTask(initialDelay: frame, delay: frame) { _ in
+func simulateMediaPlayers(_ controllers: SwitcherConnections, state: SwitcherState, on loop: EventLoop, onChange: @escaping () -> Void) {
+	_ = FrameTimer(on: loop, every: state.frame) { _ in
 		var changed = false
 		for status in state.all("RCPS") where status.count >= 6 && status[1] != 0 {
 			let player = UInt64(status[0])
@@ -292,7 +284,9 @@ func simulateMediaPlayers(_ controllers: SwitcherConnections, state: SwitcherSta
 			let count = Int(clip.integer(at: Slot(66, 2)))
 			var next = Int(status.integer(at: Slot(4, 2))) + 1
 			var playing = true
-			if next >= count {
+			if count > 0 && next > count {
+				next = 0 // left at a frame of an earlier, longer clip
+			} else if next >= count {
 				if status[2] != 0 { next = 0 } else { (next, playing) = (max(0, count - 1), false) }
 			}
 			controllers.send(title: "RCPS", data: state.update("RCPS", index: [player], length: 8) {
@@ -304,11 +298,6 @@ func simulateMediaPlayers(_ controllers: SwitcherConnections, state: SwitcherSta
 		}
 		if changed { onChange() }
 	}
-}
-
-extension Array {
-	/// The array repeated `count` times.
-	func repeated(_ count: Int) -> [Element] { Array([[Element]](repeating: self, count: count).joined()) }
 }
 
 /// Still, clip and macro uploads and downloads. Only touched from the switcher's event loop.
@@ -338,7 +327,8 @@ final class StillUploads {
 				while offset + 8 <= buffer.count {
 					if buffer.loadUnaligned(fromByteOffset: offset, as: UInt64.self) == Media.repeatMarker {
 						guard offset + 24 <= buffer.count else { break } // run split across chunks: wait for the rest
-						size += Int(UInt64(bigEndian: buffer.loadUnaligned(fromByteOffset: offset + 8, as: UInt64.self))) * 8
+						// A run longer than the picture completes it.
+						size += Int(min(UInt64(bigEndian: buffer.loadUnaligned(fromByteOffset: offset + 8, as: UInt64.self)), UInt64(start.size))) * 8
 						offset += 24
 					} else {
 						size += 8
@@ -358,7 +348,6 @@ final class StillUploads {
 	/// Downloads in flight, by transfer ID: the chunks still to send, and how many sent chunks await an acknowledgement.
 	private var downloads = [UInt16: (chunks: ArraySlice<[UInt8]>, unacknowledged: Int)]()
 	private let onStill: (Still) -> Void
-	private let frameSize: (width: Int, height: Int)
 	private let macros: Macros
 
 	private let state: SwitcherState
@@ -366,8 +355,8 @@ final class StillUploads {
 	/// Macros upload to and download from this store, by macro index.
 	static let macroStore: UInt16 = 0xffff
 
-	init(state: SwitcherState, onStill: @escaping (Still) -> Void, frameSize: (width: Int, height: Int), macros: Macros) {
-		(self.state, self.onStill, self.frameSize, self.macros) = (state, onStill, frameSize, macros)
+	init(state: SwitcherState, onStill: @escaping (Still) -> Void, macros: Macros) {
+		(self.state, self.onStill, self.macros) = (state, onStill, macros)
 	}
 
 	func start(_ start: Do.StartDataTransfer, from connection: ConnectionState) {
@@ -376,10 +365,12 @@ final class StillUploads {
 		if start.store == Self.macroStore {
 			guard start.mode == .writeMacro else { return }
 		} else {
-			// A clip frame past the clip's share of the media pool split is refused, as is anything else not uploadable.
+			// A still slot or clip the switcher doesn't have, or a frame past the clip's share of the media pool split, is
+			// refused, as is anything else not uploadable, a picture larger than 8K included.
 			let clip = Int(start.store) - 1, frame = Int(start.frameNumber)
-			guard start.mode == .write || start.mode == .write2, clip < 0 || state["MPCS", UInt64(clip)] != nil,
-				  clip < 0 || frame < clipLength(state, clip: clip) ?? .max else {
+			let picture = start.mode == .write || clip < 0
+			guard start.mode == .write || start.mode == .write2, !picture || (start.size > 0 && start.size % 8 == 0 && start.size <= 7680 * 4320 * 4), clip < 0 || state["MPCS", UInt64(clip)] != nil,
+				  clip >= 0 || state["MPfe", 0, UInt64(frame)] != nil, clip < 0 || frame < clipLength(state, clip: clip) ?? .max else {
 				// FTDE: transfer ID (UInt16), error (2: not found).
 				return connection.send(title: "FTDE", data: [UInt8(start.transferID >> 8), UInt8(start.transferID & 0xff), 2, 0])
 			}
@@ -468,7 +459,8 @@ final class StillUploads {
 		stored[Key(store: 0, slot: slot)] = Media.encodeRunLength(rgbData: rgba)
 		let announcement = MediaPoolStill(slot: slot, name: name, hash: (0 ..< 16).map { _ in .random(in: 0 ... 255) }).dataBytes
 		controllers.send(title: "MPfe", data: state.update("MPfe", index: [0, UInt64(slot)], length: announcement.count) { $0 = announcement })
-		onStill(Still(slot: slot, name: name, width: frameSize.width, height: frameSize.height, rgba: rgba))
+		let width = Self.width(forPixelCount: rgba.count / 4)
+		onStill(Still(slot: slot, name: name, width: width, height: rgba.count / 4 / width, rgba: rgba))
 	}
 
 	/// Empties a still slot: bank, -, slot (UInt16), unused, no hash or name.
@@ -492,7 +484,7 @@ final class StillUploads {
 		// Store 0xffff is macros: the bytes of one uploaded here, or none for others (their steps aren't in Blackmagic's format).
 		let uploaded = stored[Key(store: store, slot: slot)]
 		let data = store == Self.macroStore ? macros.file(slot)
-			: [UInt8](uploaded ?? Self.placeholder(colour: Int(store) + Int(slot), pixels: frameSize.width * frameSize.height))
+			: [UInt8](uploaded ?? Self.placeholder(colour: Int(store) + Int(slot), pixels: state.frameSize.width * state.frameSize.height))
 		guard !data.isEmpty else { return connection.send(Did.FinishDataTransfer(id: id)) }
 		downloads[id] = (stride(from: 0, to: data.count, by: Self.downloadChunkSize)
 			.map { Array(data[$0 ..< min($0 + Self.downloadChunkSize, data.count)]) }[...], 0)

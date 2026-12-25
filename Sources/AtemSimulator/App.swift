@@ -101,9 +101,9 @@ struct AtemSimulatorApp: App {
 		}
 		.defaultSize(width: 960, height: 540)
 
-		WindowGroup("Aux", id: "aux", for: Int.self) { $aux in
-			let aux = aux ?? 0
-			OutputWindow(model: model, source: UInt16(8001 + aux), title: model.picture.auxName(aux))
+		WindowGroup("Aux", id: "aux", for: UInt16.self) { $aux in
+			let aux = aux ?? 8001
+			OutputWindow(model: model, source: aux, title: model.picture.auxName(aux))
 		}
 		.defaultSize(width: 960, height: 540)
 	}
@@ -272,8 +272,8 @@ struct OutputButtons: View {
 
 extension SwitcherPicture {
 	/// The aux output's name as the switcher reports it, such as "Output 1".
-	func auxName(_ aux: Int) -> String {
-		guard let names = names[UInt16(8001 + aux)] else { return "Aux \(aux + 1)" }
+	func auxName(_ aux: UInt16) -> String {
+		guard let names = names[aux] else { return "Aux \(Int(aux) - 8000)" }
 		return names.long.isEmpty ? names.short : names.long
 	}
 }
@@ -396,9 +396,9 @@ final class SimulatorModel: ObservableObject {
 		}
 	}
 
-	/// Program as the multiview window draws it, as RGBA at the model's frame size, for still capture.
+	/// Program as the multiview window draws it, as RGBA at the video standard's size, for still capture.
 	func renderProgram() -> Data {
-		let (width, height) = switcherModel.frameSize
+		let (width, height) = picture.frameSize
 		let painter = MultiviewPainter(picture: picture, stills: stills, time: Date().timeIntervalSinceReferenceDate, frames: feeds.frames, clips: clips)
 		let renderer = ImageRenderer(content: Canvas { context, size in painter.paintProgram(in: &context, size: size) }
 			.frame(width: CGFloat(width), height: CGFloat(height)))

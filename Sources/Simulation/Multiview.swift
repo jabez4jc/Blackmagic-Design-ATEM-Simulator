@@ -6,8 +6,10 @@ import Atem
 /// The state starts as the model's recording, and replies keep the recorded message lengths, so each model answers
 /// in its own layout. Byte layouts follow Sofie atem-connection (`src/commands/Settings/MultiViewer*.ts`).
 func simulateMultiview(_ controllers: SwitcherConnections, state: SwitcherState, onChange: @escaping () -> Void) {
-	func broadcast(_ title: String, _ data: [UInt8]) {
-		controllers.send(title: title, data: data)
+	/// Changes a state message and broadcasts it, unless the switcher doesn't have it (a third multiview, …).
+	func change(_ title: String, _ index: [UInt64], _ change: (inout [UInt8]) -> Void) {
+		guard let current = state[title, index] else { return }
+		controllers.send(title: title, data: state.update(title, index: index, length: current.count, change))
 		onChange()
 	}
 
@@ -18,7 +20,7 @@ func simulateMultiview(_ controllers: SwitcherConnections, state: SwitcherState,
 			let data = Array(data)
 			guard data.count >= bytes else { return }
 			let index = perWindow ? [UInt64(data[0]), UInt64(data[1])] : [UInt64(data[0])]
-			broadcast(title, state.update(title, index: index, length: bytes) { $0.overwrite(with: data.prefix(bytes)) })
+			change(title, index) { $0.overwrite(with: data.prefix(bytes)) }
 		}
 	}
 	relay("CMvI", as: "MvIn", perWindow: true, bytes: 4)   // window source: mv, window, source (UInt16)
@@ -33,19 +35,17 @@ func simulateMultiview(_ controllers: SwitcherConnections, state: SwitcherState,
 		let data = Array(data)
 		guard data.count >= 4 else { return }
 		let mask = data[0]
-		broadcast("MvPr", state.update("MvPr", index: [UInt64(data[1])], length: 4) {
+		change("MvPr", [UInt64(data[1])]) {
 			if mask & 1 != 0 { $0[1] = data[2] }
 			if mask & 2 != 0 { $0[2] = data[3] }
-		})
+		}
 	}
 	// Window label/border: mv, window, -, flags (bit 0 label, bit 1 border), -, mask → MvOv: mv, window, -, flags.
 	controllers.when(title: "CMvO") { data, _ in
 		let data = Array(data)
 		guard data.count >= 6 else { return }
 		let mask = data[5]
-		broadcast("MvOv", state.update("MvOv", index: [UInt64(data[0]), UInt64(data[1])], length: 4) {
-			$0[3] = $0[3] & ~mask | data[3] & mask
-		})
+		change("MvOv", [UInt64(data[0]), UInt64(data[1])]) { $0[3] = $0[3] & ~mask | data[3] & mask }
 	}
 }
 

@@ -11,7 +11,8 @@ public class ConnectionState { // TODO: Make this a struct?
 		}
 	}
 	var lastRead📦needsConfirmation = false
-	var unread📦s = [Packet]()
+	/// Packets that came in before an earlier one did, by number
+	var unread📦s = [UInt16: Packet]()
 	
 	/// The id of the last packet that was sent from this connection
 	var lastSent📦ID: UInt16 = 0
@@ -31,59 +32,53 @@ public class ConnectionState { // TODO: Make this a struct?
 		self.id = id
 	}
 	
+	/// Largest packet Blackmagic's software accepts, header included. It ignores a longer one, and with it everything after.
+	static let largestPacket = 1420
+
+	/// How far packet number `a` is past `b`: negative when it's older. Numbers have 15 bits and start again at 0.
+	private static func distance(from b: UInt16, to a: UInt16) -> Int {
+		let ahead = Int((a &- b) & 0x7fff)
+		return ahead < 0x4000 ? ahead : ahead - 0x8000
+	}
+
 	/// Interprets data and returns the new messages it contains in sequential order
 	func parse(_ packet: Packet) -> [ArraySlice<UInt8>] {
-		let messagesToReadNow: [ArraySlice<UInt8>]
-		if let packetID = packet.number {
-			if packet.isConnect {
-				packetOutBox.removeAll()
-				messagesToReadNow = []
-				lastRead📦ID = packetID
-			} else if packetID == 1 {
-				id = packet.connectionUID
-				print("connected using id", id)
-				messagesToReadNow = packet.messages
-				lastRead📦ID = packetID
-			} else {
-				if let lastRead = lastRead📦ID {
-					if packetID == lastRead + 1 {
-						lastRead📦ID = packetID
-						messagesToReadNow = packet.messages + checkUnread📦s()
-					} else if packetID <= lastRead {
-						lastRead📦needsConfirmation = true
-						messagesToReadNow = []
-						print("package \(String(packetID, radix: 16)) already read")
-					} else {
-						print("missing a packet. Got", String(packetID, radix: 16), "needed", String(lastRead + 1, radix: 16))
-						messagesToReadNow = []
-						addUnread(📦: packet)
-					}
-				} else {
-					print("missing a packet. Got", String(packetID, radix: 16), "but lastRead📦ID = nil")
-					messagesToReadNow = []
-					addUnread(📦: packet)
-				}
-			}
-
-		} else {
-			// Packets with messages should have a number
-			// So messages within unnumbered packets are discarded
-			messagesToReadNow = []
-		}
+		// Drops only what the other side says it has: an acknowledgement can arrive twice, or late.
 		if let acknowledgedID = packet.acknowledgement {
-			let upperBound = packetOutBox.binarySearch { $0.number < acknowledgedID }
-			if upperBound < packetOutBox.endIndex {
-				packetOutBox.removeSubrange(0...upperBound)
-			}
+			packetOutBox.removeAll { Self.distance(from: acknowledgedID, to: $0.number) <= 0 }
 		}
-
+		// Packets with messages should have a number
+		// So messages within unnumbered packets are discarded
+		guard let packetID = packet.number else { return [] }
+		if packet.isConnect {
+			packetOutBox.removeAll()
+			unread📦s.removeAll()
+			lastRead📦ID = packetID
+			return []
+		}
+		// The first packet of a connection has number 1.
+		let lastRead = lastRead📦ID ?? 0
+		let ahead = Self.distance(from: lastRead, to: packetID)
+		guard ahead > 0 else {
+			lastRead📦needsConfirmation = true
+			return []
+		}
+		if packetID == 1 { id = packet.connectionUID }
+		unread📦s[packetID] = packet
+		var next = (lastRead + 1) & 0x7fff
+		var messagesToReadNow = [ArraySlice<UInt8>]()
+		while let packet = unread📦s.removeValue(forKey: next) {
+			messagesToReadNow += packet.messages
+			lastRead📦ID = next
+			next = (next + 1) & 0x7fff
+		}
 		return messagesToReadNow
 	}
-	
+
 	func send(message: [UInt8], asSeparatePackage needsSeparatepackage: Bool = false) {
-		// Messages share a packet until its payload would pass 1420 bytes.
+		// Messages share a packet until it's full.
 		let packetSize = messageOutBox.count - (messageOutBoxPages.last ?? 0)
-		if needsSeparatepackage || (packetSize > 0 && packetSize + message.count > 1420) {
+		if needsSeparatepackage || (packetSize > 0 && headerLength + packetSize + message.count > Self.largestPacket) {
 			messageOutBoxPages.append(messageOutBox.count)
 		}
 		messageOutBox.append(contentsOf: message)
@@ -129,33 +124,6 @@ public class ConnectionState { // TODO: Make this a struct?
 		}
 		packetOutBox.append(contentsOf: newPackets)
 		return result
-	}
-
-	private func addUnread(📦 packet: Packet) {
-		let index = unread📦s.binarySearch { previous in previous.number! < packet.number! }
-		if index == unread📦s.count || unread📦s[index].number! != packet.number {
-			unread📦s.insert(packet, at: index)
-		}
-	}
-
-	/// Iterates over the unread packets ordered by their `packer.number`
-	/// - Returns: All the messages that came in before but were not acknowledged immediateley because of a previous missing packet
-	private func checkUnread📦s() -> [ArraySlice<UInt8>] {
-		var messagesToReadNow = [ArraySlice<UInt8>]()
-		if let lastReadId = lastRead📦ID, let firstUnreadNumber = unread📦s.first?.number, firstUnreadNumber == lastReadId + 1 {
-			var lastSequentialNumber = firstUnreadNumber
-			for (index, packet) in unread📦s.enumerated() {
-				if packet.number == lastSequentialNumber {
-					lastSequentialNumber += 1
-					messagesToReadNow.append(contentsOf: packet.messages)
-					lastRead📦ID = packet.number
-				} else {
-					unread📦s.removeSubrange(0..<index)
-					return messagesToReadNow
-				}
-			}
-		}
-		return messagesToReadNow
 	}
 
 	static func id(firstBit: Bool) -> UID {

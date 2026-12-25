@@ -3,9 +3,96 @@ import Atem
 import NIOCore
 import NIOPosix
 
+/// Each audio source's on-air light: whether it's in the master, because it's on, or follows video (AFV) and its video
+/// is on program, also through a key. Every recording agrees. Sent only when it changes. FMTl (Fairlight): count
+/// (UInt16), 6 unused bytes, then source (Int64), input (UInt16) and the light for each. AMTl (classic): count (UInt16),
+/// then input (UInt16) and the light. Both are padded to 4 bytes.
+func updateAudioTally(_ controllers: SwitcherConnections, state: SwitcherState, onProgram: Set<UInt16>) {
+	/// Media players' and Thunderbolt's audio inputs have numbers of their own.
+	func followsProgram(_ input: UInt64) -> Bool {
+		let video = switch input {
+		case 2001 ... 2050: 3010 + (input - 2001) * 10
+		case 2051: UInt64(3210)
+		default: input
+		}
+		return onProgram.contains(UInt16(video))
+	}
+	func update(_ title: String, header: Int, size: Int, _ entries: (_ inputs: [UInt64]) -> [[UInt8]]) {
+		guard let tally = state[title], tally.count >= header else { return }
+		let count = min(Int(tally.integer(at: Slot(0, 2))), (tally.count - header) / size)
+		// The inputs in the switcher's order, once each.
+		var inputs = [UInt64]()
+		for i in 0 ..< count {
+			let input = tally.integer(at: Slot(header + (i + 1) * size - 3, 2))
+			if inputs.last != input { inputs.append(input) }
+		}
+		let new = entries(inputs), bytes = new.flatMap { $0 }
+		guard new.count != count || bytes != Array(tally[header ..< header + count * size]) else { return }
+		var data = [UInt8](repeating: 0, count: (header + bytes.count + 3) / 4 * 4)
+		data.write(UInt64(new.count), at: Slot(0, 2))
+		data.replaceSubrange(header ..< header + bytes.count, with: bytes)
+		controllers.send(title: title, data: state.update(title, index: [], length: data.count) { $0 = data })
+	}
+	// FASP byte 49: 1 off, 2 on, 4 follows video.
+	update("FMTl", header: 8, size: 11) { inputs in
+		let sources = Dictionary(grouping: state.all("FASP").filter { $0.count >= 50 }) { $0.integer(at: Slot(0, 2)) }
+		return inputs.flatMap { input -> [[UInt8]] in
+			let follows = followsProgram(input)
+			return (sources[input] ?? []).map { source -> [UInt8] in
+				let on = source[49] == 2 || (source[49] == 4 && follows)
+				return Array(source[8 ..< 16]) + Array(source[0 ..< 2]) + [on ? 1 : 0]
+			}
+		}
+	}
+	// AMIP byte 8: 0 off, 1 on, 2 follows video.
+	update("AMTl", header: 2, size: 3) { inputs in
+		inputs.map { input in
+			let mix = state["AMIP", input].map { $0[8] } ?? 0
+			return [UInt8(input >> 8), UInt8(input & 0xff), mix == 1 || mix == 2 && followsProgram(input) ? 1 : 0]
+		}
+	}
+}
+
+/// Gives a Fairlight input the sources its configuration has (FAIP byte 10: 1 mono, 2 stereo, 4 dual mono), as recorded
+/// switchers do: one stereo source, or a mono one for each channel. The new ones start with the settings of the source
+/// they replace. FASD: input (UInt16), -, source (Int64) at 8, removes a source with its equaliser and dynamics.
+func updateAudioSources(_ controllers: SwitcherConnections, state: SwitcherState, input: UInt64) {
+	guard let configuration = state["FAIP", input], configuration.count > 10 else { return }
+	let left: UInt64 = 0xffff_ffff_ffff_ff00, right = left + 1, stereo: UInt64 = 0xffff_ffff_ffff_0100
+	let wanted = switch configuration[10] {
+	case 1: [left]
+	case 4: [left, right]
+	default: [stereo]
+	}
+	let source = Slot(8, 8), titles = ["FASP", "FASG", "AEBP", "AIXP", "AICP", "AILP"]
+	func messages(_ title: String) -> [[UInt8]] { state.all(title).filter { $0.count >= 16 && $0.integer(at: Slot(0, 2)) == input } }
+	let old = messages("FASP").map { $0.integer(at: source) }
+	guard let first = old.first, old != wanted else { return }
+	let settings = titles.flatMap { title in messages(title).filter { $0.integer(at: source) == first }.map { (title, $0) } }
+	for id in old {
+		for title in titles {
+			for message in messages(title) where message.integer(at: source) == id {
+				state.remove(title, index: state.indexSlots(title).map { message.integer(at: $0) })
+			}
+		}
+		var removal = [UInt8](repeating: 0, count: 16)
+		removal.write(input, at: Slot(0, 2))
+		removal.write(id, at: source)
+		controllers.send(title: "FASD", data: removal)
+	}
+	for id in wanted {
+		for (title, message) in settings {
+			var new = message
+			new.write(id, at: source)
+			if title == "FASP", new.count > 16 { new[16] = id == stereo ? 1 : 0 }
+			controllers.send(title: title, data: state.update(title, index: state.indexSlots(title).map { new.integer(at: $0) }, length: new.count) { $0 = new })
+		}
+	}
+}
+
 /// Audio level meters, sent ten times a second to each controller that asks for them (SFLN on Fairlight models, SALN on
 /// the classic audio mixer). Every source carries a simulated programme-like signal around -18 dBFS; its meter follows its
-/// gain and fader, and the master sums the sources that are on (or follow video and are on program), after the master
+/// gain and fader, and the master sums the sources whose on-air light is on, after the master
 /// fader, and goes silent with fade to black when it follows it. Layouts follow Sofie atem-connection
 /// (`src/commands/Fairlight`, `src/commands/Audio`) and, for the classic AMLv, LibAtem. Only touched from the event loop.
 final class AudioMeters {
@@ -86,7 +173,12 @@ final class AudioMeters {
 		return power > 0 ? 10 * log10(power) : Self.silence
 	}
 
-	private var program: UInt64? { state["PrgI", 0].map { $0.integer(at: Slot(2, 2)) } }
+	/// The sources whose on-air light is on: FMTl's and AMTl's entries without the light.
+	private func onAir(_ title: String, header: Int, size: Int) -> Set<ArraySlice<UInt8>> {
+		guard let tally = state[title] else { return [] }
+		return Set(stride(from: header, through: tally.count - size, by: size).prefix(Int(tally.integer(at: Slot(0, 2))))
+			.filter { tally[$0 + size - 1] != 0 }.map { tally[$0 ..< $0 + size - 1] })
+	}
 
 	private var fadedToBlack: Bool { state["FtbS", 0].map { $0.count > 1 && $0[1] != 0 } ?? false }
 
@@ -97,6 +189,7 @@ final class AudioMeters {
 	/// without source, input and expander.
 	private func fairlightLevels() -> [(String, [UInt8])] {
 		var messages = [(String, [UInt8])](), toMaster = [[Double]]()
+		let onAir = onAir("FMTl", header: 8, size: 11)
 		for source in state.all("FASP") where source.count >= 50 {
 			let input = source.integer(at: Slot(0, 2)), id = source.integer(at: Slot(8, 8))
 			let name = "\(input).\(id)"
@@ -105,9 +198,8 @@ final class AudioMeters {
 			let fader = Double(Int32(truncatingIfNeeded: source.integer(at: Slot(44, 4)))) / 100
 			let output = inputLevels.map { $0 + gain }
 			let level = output.map { fader <= -100 ? Self.silence : $0 + fader }
-			let mix = source[49]
-			if mix == 2 || (mix == 4 && program == input) { toMaster.append(level) }
 			let data = Array(source[8 ..< 16]) + Array(source[0 ..< 2])
+			if onAir.contains(data[...]) { toMaster.append(level) }
 			let values = [inputLevels[0], inputLevels[1], peak(name + "i0", inputLevels[0]), peak(name + "i1", inputLevels[1]), 0, 0, 0,
 			              output[0], output[1], peak(name + "o0", output[0]), peak(name + "o1", output[1]),
 			              level[0], level[1], peak(name + "l0", level[0]), peak(name + "l1", level[1])]
@@ -136,13 +228,13 @@ final class AudioMeters {
 	/// AMLv: number of sources (UInt16) twice, master L, R, peak L, R, monitor L, R, peak L, R (UInt32), the sources' ids
 	/// (UInt16) padded to 4 bytes, then each source's L, R, peak L, peak R (UInt32). Levels are linear, 0x800000 is 0 dB.
 	private func classicLevels() -> [(String, [UInt8])] {
-		let inputs = state.all("AMIP").filter { $0.count >= 12 }
+		let inputs = state.all("AMIP").filter { $0.count >= 12 }, onAir = onAir("AMTl", header: 2, size: 3)
 		var ids = [UInt8](), levels = [UInt8](), toMaster = [[Double]]()
 		for input in inputs {
 			let id = input.integer(at: Slot(0, 2))
 			let gain = Self.decibels(input.integer(at: Slot(10, 2)))
 			let level = (0 ..< 2).map { signal(Int(id), $0) + gain }
-			if input[8] == 1 || (input[8] == 2 && program == id) { toMaster.append(level) }
+			if onAir.contains(input[0 ..< 2]) { toMaster.append(level) }
 			ids += [UInt8(id >> 8), UInt8(id & 0xff)]
 			levels += [level[0], level[1], peak("\(id)l", level[0]), peak("\(id)r", level[1])].flatMap(Self.linear)
 		}

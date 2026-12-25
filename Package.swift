@@ -32,7 +32,8 @@ let package = Package(
 		),
 		// A plain executable rather than a test target: `swift test` needs Xcode's test frameworks, `swift run SimulatorCheck` doesn't.
 		.executableTarget(name: "SimulatorCheck", dependencies: ["Simulation", .product(name: "Atem", package: "Swift-Atem"),
-		                                                     .product(name: "NIOHTTP1", package: "swift-nio")]),
+		                                                     .product(name: "NIOHTTP1", package: "swift-nio"),
+		                                                     .product(name: "NIOPosix", package: "swift-nio")]),
 	]
 )
 

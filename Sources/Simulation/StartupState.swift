@@ -11,7 +11,7 @@ public struct StartupState {
 
 	/// Status that isn't a setting, saved as the recording has it: recording, streaming, macros running or recording,
 	/// tally, clocks, transition and fade-to-black progress, media players playing.
-	static let status: Set<String> = ["RTMS", "RTMR", "RTMD", "StRS", "SRST", "MRPr", "MRcS", "TlIn", "TlSr", "Time", "DSTV",
+	static let status: Set<String> = ["RTMS", "RTMR", "RMRD", "RTMD", "StRS", "SRST", "SRSD", "MRPr", "MRcS", "TlIn", "TlSr", "FMTl", "AMTl", "Time", "DSTV",
 	                                  "TrPs", "FtbS", "RCPS", "KeFS"]
 
 	let file: URL

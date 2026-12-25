@@ -4,37 +4,54 @@ import Simulation
 
 /// Keying, patterns and transitions, drawn the way a switcher composites them.
 extension MultiviewPainter {
-	private static let imageContext = CIContext()
+	/// Without a working colour space, so a key's clip and gain work on the picture's levels, as in a switcher, and not on linear light.
+	private static let imageContext = CIContext(options: [.workingColorSpace: NSNull()])
 
 	// MARK: Keys
 
-	/// `fill` cut by `cut`: a media player's own still or clip is cut by its alpha when the key is pre-multiplied;
+	/// `source` as one picture: what limits `context` (a matte, a soft pattern, its opacity) applies to it once, and not to
+	/// each thing it's made of, which would let too little of what's behind through.
+	func drawWhole(_ source: UInt16, in rect: CGRect, context: GraphicsContext, depth: Int) {
+		context.drawLayer { draw(source, in: rect, context: &$0, depth: depth) }
+	}
+
+	/// `fill` cut by `cut`: what was uploaded to a media player is cut by its own alpha when the key is pre-multiplied;
 	/// anything else by its key source's level (pre-multiplied) or by clip and gain.
 	func drawKeyed(_ fill: UInt16, cut: UInt16, key: SwitcherPicture.LumaKey, in rect: CGRect, context: inout GraphicsContext, depth: Int) {
-		if key.preMultiplied, !key.invert, (3010 ... 3049).contains(fill), fill % 10 == 0, cut == fill + 1,
-		   let slot = picture.mediaPlayerStills[Int(fill - 3010) / 10], stills[UInt16(slot)] != nil, picture.mediaPlayerClips[Int(fill - 3010) / 10] == nil {
-			return drawStill(UInt16(slot), in: rect, context: &context, background: false)
+		var cut = cut
+		if (3010 ... 3049).contains(fill), fill % 10 == 0, cut == fill + 1 {
+			let image = media(Int(fill - 3010) / 10)
+			if let image, key.preMultiplied, !key.invert { return fit(image, in: rect, context: context) }
+			// Nothing uploaded: the panel naming the fill cuts itself, or its name and the key's would run into each other.
+			if image == nil { cut = fill }
 		}
 		guard let matte = matte(cut, key: key, depth: depth + 1) else { return }
+		if key.preMultiplied {
+			// The fill has been multiplied by the key already, so it isn't again; what's brighter than its key stops at it.
+			guard let fill = raster(fill, depth: depth + 1) else { return }
+			let keyed = CIImage(cgImage: fill).applyingFilter("CIMinimumCompositing", parameters: [kCIInputBackgroundImageKey: matte])
+			guard let image = Self.imageContext.createCGImage(keyed, from: matte.extent) else { return }
+			return context.draw(Image(decorative: image, scale: 1), in: rect)
+		}
+		guard let image = Self.imageContext.createCGImage(matte, from: matte.extent) else { return }
 		var layer = context
-		layer.clipToLayer { $0.draw(Image(decorative: matte, scale: 1), in: rect) }
-		draw(fill, in: rect, context: &layer, depth: depth + 1)
+		layer.clipToLayer { $0.draw(Image(decorative: image, scale: 1), in: rect) }
+		drawWhole(fill, in: rect, context: layer, depth: depth + 1)
 	}
 
 	/// White, as opaque as `cut` keys: its luma through clip and gain, or as it is for a pre-multiplied key.
-	private func matte(_ cut: UInt16, key: SwitcherPicture.LumaKey, depth: Int) -> CGImage? {
+	private func matte(_ cut: UInt16, key: SwitcherPicture.LumaKey, depth: Int) -> CIImage? {
 		guard let image = raster(cut, depth: depth) else { return nil }
 		// ponytail: a straight ramp from clip over (1 - gain), not Blackmagic's curve.
 		let slope = key.preMultiplied ? 1 : 1 / max(0.02, 1 - key.gain), clip = key.preMultiplied ? 0 : key.clip
 		let sign = key.invert ? -1.0 : 1.0
 		let luma = CIVector(x: 0.2126 * slope * sign, y: 0.7152 * slope * sign, z: 0.0722 * slope * sign, w: 0)
 		let input = CIImage(cgImage: image)
-		let output = input.applyingFilter("CIColorMatrix", parameters: [
+		return input.applyingFilter("CIColorMatrix", parameters: [
 			"inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
 			"inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": luma,
 			"inputBiasVector": CIVector(x: 1, y: 1, z: 1, w: key.invert ? 1 + clip * slope : -clip * slope),
-		]).applyingFilter("CIColorClamp")
-		return Self.imageContext.createCGImage(output, from: input.extent)
+		]).applyingFilter("CIColorClamp").cropped(to: input.extent)  // inverted, it's opaque outside the picture too, without end
 	}
 
 	// MARK: Patterns
@@ -106,12 +123,12 @@ extension MultiviewPainter {
 			draw(p < 0.5 ? from : transition.dip, in: rect, context: &context, depth: depth)
 			var over = context
 			over.opacity = p < 0.5 ? p * 2 : (p - 0.5) * 2
-			draw(p < 0.5 ? transition.dip : to, in: rect, context: &over, depth: depth)
+			drawWhole(p < 0.5 ? transition.dip : to, in: rect, context: over, depth: depth)
 		case 2:
 			draw(from, in: rect, context: &context, depth: depth)
 			var incoming = context
 			clip(&incoming, to: wipeShape(transition), in: rect)
-			draw(to, in: rect, context: &incoming, depth: depth)
+			drawWhole(to, in: rect, context: incoming, depth: depth)
 		case 3 where transition.effect < 32:
 			drawDVE(transition, from: from, to: to, in: rect, context: &context, depth: depth)
 		case 3 where transition.effect <= 34:
@@ -123,12 +140,12 @@ extension MultiviewPainter {
 			draw(from, in: rect, context: &context, depth: depth)
 			var cut = context
 			cut.opacity = stingerCut(transition)
-			draw(to, in: rect, context: &cut, depth: depth)
+			drawWhole(to, in: rect, context: cut, depth: depth)
 		default:  // mix
 			draw(from, in: rect, context: &context, depth: depth)
 			var incoming = context
 			incoming.opacity = p
-			draw(to, in: rect, context: &incoming, depth: depth)
+			drawWhole(to, in: rect, context: incoming, depth: depth)
 		}
 	}
 
@@ -307,6 +324,9 @@ extension MultiviewPainter {
 	private func drawStinger(_ transition: SwitcherPicture.Transition, frame: Int, elapsed: Double, in rect: CGRect, context: inout GraphicsContext) {
 		let player = transition.stinger.player
 		if let playing = picture.mediaPlayerClips[player], let frames = clips[playing.clip], !frames.isEmpty {
+			// Pre-multiplied, the clip's own transparency cuts it; otherwise its key does, through clip and gain.
+			let fill = UInt16(3010 + player * 10), key = transition.stingerKey
+			if !key.preMultiplied || key.invert { return drawKeyed(fill, cut: fill + 1, key: key, in: rect, context: &context, depth: 1) }
 			// The media player runs the clip, so its frame is the one ATEM Software Control shows too.
 			let frame = playing.playing ? playing.frame : frame
 			let order = frames.keys.sorted()
@@ -316,7 +336,7 @@ extension MultiviewPainter {
 			var cover = context
 			let half = Double(transition.stinger.duration) / 2
 			cover.opacity = max(0, 1 - abs(elapsed - Double(transition.stinger.trigger)) / max(1, half))
-			draw(UInt16(3010 + player * 10), in: rect, context: &cover, depth: 1)
+			drawWhole(UInt16(3010 + player * 10), in: rect, context: cover, depth: 1)
 		}
 	}
 }

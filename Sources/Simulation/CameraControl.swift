@@ -27,7 +27,8 @@ func simulateCameraControl(_ controllers: SwitcherConnections, state: SwitcherSt
 		if relative, ![0, 5].contains(type), let old, old.count >= 16 + size * count, old[3] == type {
 			for i in 0 ..< count {
 				let slot = Slot(16 + i * size, size)
-				let sum = old.signed(at: slot) + command.signed(at: slot)
+				let change = command.signed(at: slot), added = old.signed(at: slot).addingReportingOverflow(change)
+				let sum = added.overflow ? (change < 0 ? .min : .max) : added.partialValue
 				let limit = size == 8 ? Int64.max : Int64(1) << (size * 8 - 1) - 1
 				values.write(UInt64(bitPattern: max(-limit - 1, min(limit, sum))), at: Slot(i * size, size))
 			}

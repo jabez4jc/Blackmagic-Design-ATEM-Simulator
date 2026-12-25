@@ -1,4 +1,5 @@
 import Atem
+import Foundation
 import NIOCore
 import NIOPosix
 
@@ -17,7 +18,8 @@ final class RecordingAndStreaming {
 	private let controllers: SwitcherConnections
 	private let state: SwitcherState
 	private let onChange: () -> Void
-	private var recordedSeconds = 0, streamedSeconds = 0
+	/// When the recording and the stream started, and once stopped how many seconds they took.
+	private var recorded = (since: Date?.none, seconds: 0.0), streamed = (since: Date?.none, seconds: 0.0)
 	private var clock: RepeatedTask?
 	private var streamChange: Scheduled<Void>?
 
@@ -45,10 +47,18 @@ final class RecordingAndStreaming {
 		send(title, state.update(title, index: [], length: 4) { $0.write(UInt64(status), at: Slot(0, 2)) })
 	}
 
-	/// RTMR and SRST: hours, minutes, seconds, frames, drop frame.
-	private func sendDuration(_ title: String, seconds: Int) {
-		send(title, state.update(title, index: [], length: 8) { $0.replaceSubrange(0 ..< 4, with: [UInt8(clamping: seconds / 3600), UInt8(seconds / 60 % 60), UInt8(seconds % 60), 0]) })
+	/// RTMR (recording) and SRST (streaming): hours, minutes, seconds, frames, drop frame. RMRD and SRSD: the same in
+	/// frames (UInt64), on models that have them. Not in atem-connection; read by BMDSwitcherAPI's GetDuration.
+	private func sendDuration(_ timecode: String, _ duration: String, _ time: (since: Date?, seconds: Double)) {
+		let frames = Int((time.since.map { Date().timeIntervalSince($0) } ?? time.seconds) * state.frameRate)
+		let fps = max(1, Int(state.frameRate.rounded())), seconds = frames / fps
+		send(timecode, state.update(timecode, index: [], length: 8) {
+			$0.replaceSubrange(0 ..< 4, with: [UInt8(clamping: seconds / 3600), UInt8(seconds / 60 % 60), UInt8(seconds % 60), UInt8(frames % fps)])
+		})
+		if state[duration] != nil { send(duration, state.update(duration, index: [], length: 8) { $0.write(UInt64(frames), at: Slot(0, 8)) }) }
 	}
+	private func sendRecordingDuration() { sendDuration("RTMR", "RMRD", recorded) }
+	private func sendStreamingDuration() { sendDuration("SRST", "SRSD", streamed) }
 
 	/// Ticks once a second while recording or streaming.
 	private func startClock() {
@@ -56,7 +66,7 @@ final class RecordingAndStreaming {
 		clock = MultiThreadedEventLoopGroup.currentEventLoop!.scheduleRepeatedTask(initialDelay: .seconds(1), delay: .seconds(1)) { [self] task in
 			let recording = status("RTMS") & Self.recording != 0, streaming = status("StRS") & Self.streaming != 0
 			if recording { tickRecording() }
-			if streaming { streamedSeconds += 1; sendDuration("SRST", seconds: streamedSeconds) }
+			if streaming { sendStreamingDuration() }
 			if !recording && !streaming { task.cancel(); clock = nil }
 		}
 	}
@@ -108,7 +118,7 @@ final class RecordingAndStreaming {
 			if record != 0 { startRecording() } else { stopRecording() }
 		}
 		// RMDR asks for the recording duration.
-		controllers.when(title: "RMDR") { [self] _, _ in sendDuration("RTMR", seconds: recordedSeconds) }
+		controllers.when(title: "RMDR") { [self] _, _ in sendRecordingDuration() }
 		// RMSp: swap to the other working set's disk.
 		controllers.when(title: "RMSp") { [self] _, _ in
 			guard let settings = state["RMSu"], settings.count >= 136 else { return }
@@ -123,16 +133,15 @@ final class RecordingAndStreaming {
 
 	private func startRecording() {
 		guard status("RTMS") & (Self.recording | Self.recordingStopping) == 0, let disk = activeDisk else { return }
-		recordedSeconds = 0
+		recorded = (Date(), 0)
 		setStatus("RTMS", Self.recording | Self.noError)
 		setDisk(disk, status: Self.diskActive | Self.diskRecording)
-		sendDuration("RTMR", seconds: 0)
+		sendRecordingDuration()
 		startClock()
 	}
 
 	private func tickRecording() {
-		recordedSeconds += 1
-		sendDuration("RTMR", seconds: recordedSeconds)
+		sendRecordingDuration()
 		guard let disk = activeDisk, let available = state["RTMD", disk]?.integer(at: Slot(4, 4)), available > 0 else { return }
 		setDisk(disk, secondsAvailable: available - 1)
 		send("RTMS", state.update("RTMS", index: [], length: 8) { $0.write(available - 1, at: Slot(4, 4)) })
@@ -140,6 +149,7 @@ final class RecordingAndStreaming {
 
 	private func stopRecording() {
 		guard status("RTMS") & Self.recording != 0 else { return }
+		recorded = (nil, recorded.since.map { Date().timeIntervalSince($0) } ?? 0)
 		setStatus("RTMS", Self.recordingStopping | Self.noError)
 		MultiThreadedEventLoopGroup.currentEventLoop!.scheduleTask(in: .milliseconds(500)) { [self] in
 			setStatus("RTMS", Self.noError)
@@ -157,9 +167,9 @@ final class RecordingAndStreaming {
 			if stream != 0, current & Self.streamIdle != 0 {
 				setStatus("StRS", Self.streamConnecting)
 				later { [self] in
-					streamedSeconds = 0
+					streamed = (Date(), 0)
 					setStatus("StRS", Self.streaming)
-					sendDuration("SRST", seconds: 0)
+					sendStreamingDuration()
 					// SRSS: encoding bitrate (UInt32), cache used (UInt16). SRSU's high video bitrate is at 1092.
 					let bitrate = state["SRSU"].flatMap { $0.count >= 1096 ? $0.integer(at: Slot(1092, 4)) : nil } ?? 0
 					send("SRSS", state.update("SRSS", index: [], length: 8) { $0.write(bitrate, at: Slot(0, 4)); $0.write(0, at: Slot(4, 2)) })
@@ -169,6 +179,7 @@ final class RecordingAndStreaming {
 				streamChange?.cancel()
 				setStatus("StRS", Self.streamIdle)
 			} else if stream == 0, current & Self.streaming != 0, current & Self.streamStopping == 0 {
+				streamed = (nil, streamed.since.map { Date().timeIntervalSince($0) } ?? 0)
 				setStatus("StRS", Self.streamStopping | Self.streaming)
 				later { [self] in
 					setStatus("StRS", Self.streamIdle)
@@ -177,7 +188,7 @@ final class RecordingAndStreaming {
 			}
 		}
 		// SRDR asks for the streaming duration.
-		controllers.when(title: "SRDR") { [self] _, _ in sendDuration("SRST", seconds: streamedSeconds) }
+		controllers.when(title: "SRDR") { [self] _, _ in sendStreamingDuration() }
 	}
 
 	private func later(_ work: @escaping () -> Void) {

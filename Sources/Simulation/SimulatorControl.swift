@@ -89,16 +89,13 @@ public final class SimulatorControl {
 		guard wanted, switcher == nil else { return }
 		web.reset(model: model)
 		let web = web
-		let grey = Data(Array([[UInt8]](repeating: [128, 128, 128, 255], count: model.frameSize.width * model.frameSize.height).joined()))
 		let switcher = Switcher(initialState: model.initialState) { [folder] in
 			simulateSwitcher($0, model: model, startupStates: folder.appending(path: "Startup State", directoryHint: .isDirectory),
 			                 savedMacros: folder.appending(path: "Macros", directoryHint: .isDirectory), onStill: { still in
 				web.store(still)
 				guard still.clip == nil else { return }  // clips arrive a frame at a time
 				print(still.isCleared ? "Cleared media pool slot \(still.slot + 1)" : "Received \"\(still.name)\" in media pool slot \(still.slot + 1)")
-			}, onPicture: web.show, captureProgram: { done in
-				web.capture { done($0 ?? grey) }  // mid grey with no browser page open
-			}, sampleColour: { fill, box, done in
+			}, onPicture: web.show, captureProgram: web.capture, sampleColour: { fill, box, done in
 				web.sample(fill, in: box) { if let colour = $0 { done(colour.red, colour.green, colour.blue) } }
 			})
 		}

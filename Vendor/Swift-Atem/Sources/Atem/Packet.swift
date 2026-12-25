@@ -26,8 +26,10 @@ struct Packet: CustomDebugStringConvertible {
 	let connectionUID: UID
 	let messages: [ArraySlice<UInt8>]
 	
-	init(bytes: [UInt8]) {
-		let packetLength = UInt16(from: bytes[0...1]) & 0b111_1111_1111
+	/// `nil` when it's too short to be a packet. Anything can send to the port: what doesn't fit is left out.
+	init?(bytes: [UInt8]) {
+		guard bytes.count >= headerLength else { return nil }
+		let packetLength = min(Int(UInt16(from: bytes[0...1]) & 0b111_1111_1111), bytes.count)
 		let type = PacketTypes(rawValue: bytes[0])
 		isRepeated = type.contains(.retransmission)
 		isConnect =  type.contains(.connect)
@@ -39,8 +41,9 @@ struct Packet: CustomDebugStringConvertible {
 		} else {
 			var messages = [ArraySlice<UInt8>]()
 			var cursor = headerLength
-			while cursor < packetLength-1 {
+			while cursor + 8 <= packetLength {
 				let length = Int( UInt16(from: bytes[cursor...cursor+1]) )
+				guard length >= 8, cursor + length <= packetLength else { break }
 				messages.append(bytes[cursor+4 ..< cursor+length])
 				cursor += length
 			}

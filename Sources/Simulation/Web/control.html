@@ -255,10 +255,10 @@ async function refreshPicture() {
 	try { picture = await (await fetch("picture?control", { cache: "no-store" })).json(); } catch { return; }
 	const outputs = (picture.multiviews || []).map(mv => [`multiview${mv.id + 1}`, `Multiview ${mv.id + 1}`]);
 	outputs.push(["program", "Program"], ["preview", "Preview"]);
-	for (const aux of Object.keys(picture.aux || {}).map(Number).sort((a, b) => a - b)) {
-		const names = (picture.names || {})[8001 + aux];
-		outputs.push([`aux${aux + 1}`, names && (names[0] || names[1]) || `Aux ${aux + 1}`]);
-	}
+	Object.keys(picture.aux || {}).map(Number).sort((a, b) => a - b).forEach((output, i) => {
+		const names = (picture.names || {})[output];
+		outputs.push([`aux${i + 1}`, names && (names[0] || names[1]) || `Aux ${i + 1}`]);
+	});
 	const links = outputs.map(([hash, name]) => { const a = element("a", name); a.href = `/#${hash}`; a.target = "_blank"; return a; });
 	$("outputs").replaceChildren(...links);
 

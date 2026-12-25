@@ -7,6 +7,8 @@ import CoreGraphics
 /// source carries right now. Made on the switcher's event loop after every change; immutable, so the app can draw it.
 public struct SwitcherPicture {
 	public var multiviews = [Multiview]()
+	/// The size of a picture in the switcher's video standard.
+	public var frameSize = (width: 1920, height: 1080)
 	/// Long name and short name of every source, by source ID.
 	public var names = [UInt16: (long: String, short: String)]()
 	/// Program and preview sources by mix effect.
@@ -15,8 +17,12 @@ public struct SwitcherPicture {
 	public var transitions = [Int: Transition]()
 	/// How black each mix effect's program is (0 … 1) from fade to black.
 	public var fadeToBlack = [Int: Double]()
-	/// The source each aux output shows, by aux index.
-	public var aux = [Int: UInt16]()
+	/// Mix effects in preview transition mode: preview shows what program shows, and transitions run on it.
+	public var previewTransition = Set<Int>()
+	/// The source each aux output shows, by the output's own source (8001 …; a Mini Extreme's webcam out is 8200).
+	public var aux = [UInt16: UInt16]()
+	/// The sources that make up M/E 1's program and preview, through any mix effect or SuperSource in them: what's tallied.
+	public private(set) var onProgram = Set<UInt16>(), onPreview = Set<UInt16>()
 	/// The media pool still each media player plays, by player, when it plays a still.
 	public var mediaPlayerStills = [Int: Int]()
 	/// The clip each media player plays, by player, when it plays a clip: whether it's playing, and its current frame.
@@ -52,23 +58,26 @@ public struct SwitcherPicture {
 	public struct Mask { public var top: Double, bottom: Double, left: Double, right: Double }
 	/// A crop: how much is cut off at each edge, as a fraction of the picture (0 … 1).
 	public struct Crop { public var top: Double, bottom: Double, left: Double, right: Double }
-	/// A border: outer and inner widths (as a fraction of the picture height), colour and opacity (0 … 1).
+	/// A border: outer (left and right, top and bottom) and inner widths as a fraction of the picture height, colour and
+	/// opacity (0 … 1).
 	public struct Border {
-		public var outer: Double, inner: Double, hue: Double, saturation: Double, luma: Double, opacity: Double
+		public var outer: (sides: Double, ends: Double), inner: Crop, hue: Double, saturation: Double, luma: Double, opacity: Double
 	}
 	/// Upstream keyers by mix effect, in keyer order.
 	public var keys = [Int: [Key]]()
 	/// The keyers the next transition takes on or off (bit n is keyer n), by mix effect, for what preview shows.
 	public var nextKeys = [Int: UInt8]()
-	/// A downstream keyer: fill and key sources and how much it's on (0 … 1, part way during its transition).
-	public struct DownstreamKey { public var fill: UInt16, cut: UInt16, amount: Double, mask: Mask? = nil, luma = LumaKey() }
+	/// A downstream keyer: fill and key sources, how much it's on (0 … 1, part way during its transition), and whether
+	/// it's on preview: tied to the next transition, which takes it on air.
+	public struct DownstreamKey { public var fill: UInt16, cut: UInt16, amount: Double, onPreview = false, mask: Mask? = nil, luma = LumaKey() }
 	public var downstreamKeys = [DownstreamKey]()
-	/// A SuperSource box: source, centre in screen units (x ±16, y ±9, up positive) and size (1 is full screen).
-	public struct Box { public var source: UInt16, x: Double, y: Double, size: Double, crop: Crop? = nil }
-	/// A SuperSource: art fill and key, whether art is in front of the boxes (keyed) or behind them, the enabled boxes in
-	/// order, and the boxes' border when it's on.
+	/// A SuperSource box: source, centre in screen units (x ±16, y ±9, up positive), size (1 is full screen) and its
+	/// border when it's on.
+	public struct Box { public var source: UInt16, x: Double, y: Double, size: Double, crop: Crop? = nil, border: Border? = nil }
+	/// A SuperSource: art fill and key, whether art is in front of the boxes (keyed) or behind them, and the enabled boxes
+	/// in order.
 	public struct SuperSource {
-		public var art: UInt16, artCut: UInt16, artInFront: Bool, artKey: LumaKey, boxes: [Box], border: Border?
+		public var art: UInt16, artCut: UInt16, artInFront: Bool, artKey: LumaKey, boxes: [Box]
 	}
 	public var superSources = [Int: SuperSource]()
 
@@ -77,6 +86,7 @@ public struct SwitcherPicture {
 	static func of(_ state: SwitcherState) -> SwitcherPicture {
 		var picture = SwitcherPicture()
 		picture.multiviews = Multiview.all(in: state)
+		picture.frameSize = state.frameSize
 		// InPr: source (UInt16), long name (20), short name (4).
 		for input in state.all("InPr") where input.count >= 26 {
 			func text(_ range: Range<Int>) -> String { String(decoding: input[range].prefix { $0 != 0 }, as: UTF8.self) }
@@ -96,8 +106,14 @@ public struct SwitcherPicture {
 			let remaining = min(1, Double(message[3]) / rate)
 			picture.fadeToBlack[Int(me)] = message[2] != 0 ? (message[1] != 0 ? remaining : 1 - remaining) : (message[1] != 0 ? 1 : 0)
 		}
-		// AuxS: aux, -, source (UInt16).
-		for message in state.all("AuxS") where message.count >= 4 { picture.aux[Int(message[0])] = UInt16(message.integer(at: Slot(2, 2))) }
+		// TrPr: mix effect, preview transition on.
+		for message in state.all("TrPr") where message.count >= 2 && message[1] != 0 { picture.previewTransition.insert(Int(message[0])) }
+		// AuxS: aux, -, source (UInt16). The auxes are the output sources in order: a model's webcam and Thunderbolt outputs
+		// (8200, 8300) follow its last numbered output.
+		let outputs = picture.names.keys.filter { (8001 ..< 9000).contains($0) }.sorted()
+		for message in state.all("AuxS") where message.count >= 4 && Int(message[0]) < outputs.count {
+			picture.aux[outputs[Int(message[0])]] = UInt16(message.integer(at: Slot(2, 2)))
+		}
 		// MPCE: player, type (1 still, 2 clip), still, clip.
 		// RCPS: player, playing, loop, at beginning, clip frame (UInt16).
 		for message in state.all("MPCE") where message.count >= 4 {
@@ -119,7 +135,62 @@ public struct SwitcherPicture {
 			picture.overlays[Int(message[0]), default: [:]][Int(message[1])] = (message[3] & 1 != 0, message[3] & 2 != 0)
 		}
 		picture.addKeys(state)
+		picture.onProgram = picture.sources(in: 10010)
+		picture.onPreview = picture.sources(in: 10011)
 		return picture
+	}
+
+	/// The downstream keys clean feed `n` (1 …) has. The first has none. The second is taken between the two halves of the
+	/// downstream keys: after DSK 1 of two, or DSK 2 of four. The third and fourth follow their own key.
+	public func downstreamKeys(inCleanFeed n: Int) -> Int {
+		n <= 1 ? 0 : n == 2 ? max(1, downstreamKeys.count / 2) : n
+	}
+
+	/// The upstream keys preview shows: those on air after the next transition, or in preview transition mode those on air.
+	private func keysOnPreview(_ me: Int) -> [(keyer: Int, key: Key)] {
+		let next = previewTransition.contains(me) ? 0 : nextKeys[me] ?? 0
+		return (keys[me] ?? []).enumerated().filter { $0.element.onAir != (next >> $0.offset & 1 != 0) }.map { ($0.offset, $0.element) }
+	}
+
+	/// Every source a mix effect's program or preview output shows, and those inside them.
+	private func sources(in output: UInt16) -> Set<UInt16> {
+		var found = Set<UInt16>()
+		func add(_ sources: [UInt16]) {
+			for source in sources where found.insert(source).inserted { inside(source) }
+		}
+		// A key's fill, its key source when it's keyed by one, and its mask as a source: 4010, 4020 … by keyer through all
+		// the mix effects, 5010 … for downstream keys.
+		func add(_ key: Key, _ me: Int, _ keyer: Int) {
+			let earlier = keys.filter { $0.key < me }.map(\.value.count).reduce(0, +)
+			add([key.fill] + (key.type == 0 ? [key.cut] : []) + [UInt16(4010 + (earlier + keyer) * 10)])
+		}
+		func inside(_ source: UInt16) {
+			switch source {
+			case 10010 ... 10049 where source % 10 <= 1:
+				let me = Int(source - 10010) / 10
+				let transition = transitions[me], previewOnly = previewTransition.contains(me)
+				if source % 10 == 0 {
+					let running = transition.flatMap { $0.previewOnly ? nil : $0 }
+					add([program[me], running.map { $0.selection & 1 != 0 } == true ? preview[me] : nil].compactMap { $0 })
+					for (keyer, key) in (keys[me] ?? []).enumerated() where key.onAir || running.map({ $0.selection & (2 << keyer) != 0 }) == true { add(key, me, keyer) }
+					if me == 0 {
+						for (n, key) in downstreamKeys.enumerated() where key.amount > 0 { add([key.fill, key.cut, UInt16(5010 + n * 10)]) }
+					}
+				} else {
+					add([previewOnly ? program[me] : preview[me]].compactMap { $0 })
+					for (keyer, key) in keysOnPreview(me) { add(key, me, keyer) }
+					if me == 0 {
+						for (n, key) in downstreamKeys.enumerated() where key.onPreview { add([key.fill, key.cut, UInt16(5010 + n * 10)]) }
+					}
+				}
+			case 6000 ... 6001:
+				guard let superSource = superSources[Int(source - 6000)] else { return }
+				add([superSource.art] + (superSource.artInFront ? [superSource.artCut] : []) + superSource.boxes.map(\.source))
+			default: break
+			}
+		}
+		inside(output)
+		return found
 	}
 
 	private mutating func addKeys(_ state: SwitcherState) {
@@ -169,9 +240,14 @@ public struct SwitcherPicture {
 			}
 			// DskP: keyer, tie, rate, pre-multiplied, clip, gain, invert, mask on at 9, then its top, bottom, left and right.
 			let properties = state["DskP", keyer] ?? []
+			// Tied, it mixes with M/E 1's transition, at that transition's position; a preview transition ignores the tie.
+			let tied = properties.count > 1 && properties[1] != 0 && !previewTransition.contains(0)
+			if tied, let transition = transitions[0], status.count > 4, status[2] != 0 {
+				amount = status[4] != 0 ? transition.position : 1 - transition.position
+			}
 			let mask = properties.count >= 18 && properties[9] != 0 ? Self.mask(properties, at: 10) : nil
 			downstreamKeys.append(DownstreamKey(fill: UInt16(sources.integer(at: Slot(2, 2))), cut: UInt16(sources.integer(at: Slot(4, 2))),
-			                                    amount: amount, mask: mask, luma: properties.count >= 9 ? LumaKey(properties, preMultiplied: 3, clip: 4) : LumaKey()))
+			                                    amount: amount, onPreview: tied && (amount == 0 || (transitions[0] != nil && status[4] != 0)), mask: mask, luma: properties.count >= 9 ? LumaKey(properties, preMultiplied: 3, clip: 4) : LumaKey()))
 		}
 		// SSrc: SuperSource, -, art fill, art key (UInt16), art option (0 behind, 1 in front), pre-multiplied, clip, gain
 		// (0 … 1000), invert.
@@ -179,17 +255,19 @@ public struct SwitcherPicture {
 			let id = Int(properties[0])
 			// SSBP: SuperSource, box, enabled, -, source (UInt16), x, y (Int16, 100 is one unit), size (UInt16, 1000 is full),
 			// cropped, -, then how much is cut off its top, bottom, left and right (UInt16, 1000 is one unit of the source).
-			let boxes = state.all("SSBP").filter { $0.count >= 12 && Int($0[0]) == id && $0[2] != 0 }.map {
-				Box(source: UInt16($0.integer(at: Slot(4, 2))), x: Double($0.signed(at: Slot(6, 2))) / 100,
-				    y: Double($0.signed(at: Slot(8, 2))) / 100, size: Double($0.integer(at: Slot(10, 2))) / 1000,
-				    crop: $0.count >= 22 && $0[12] != 0 ? Self.crop($0, at: 14) : nil)
-			}
+			// Its border is every box's, or on newer switchers a box has its own.
 			// SSBd: SuperSource, border on, bevel, -, outer and inner width (UInt16, 100 is one unit), softness …, hue,
 			// saturation, luma at 12.
 			let border = state["SSBd", UInt64(id)].flatMap { $0.count >= 18 && $0[1] != 0 ? Self.border($0, widths: 4, opacity: 1, colour: 12) : nil }
+			let boxes = state.all("SSBP").filter { $0.count >= 12 && Int($0[0]) == id && $0[2] != 0 }.map {
+				Box(source: UInt16($0.integer(at: Slot(4, 2))), x: Double($0.signed(at: Slot(6, 2))) / 100,
+				    y: Double($0.signed(at: Slot(8, 2))) / 100, size: Double($0.integer(at: Slot(10, 2))) / 1000,
+				    crop: $0.count >= 22 && $0[12] != 0 ? Self.crop($0, at: 14) : nil,
+				    border: border ?? state["SSSB", UInt64(id), UInt64($0[1])].flatMap(Self.boxBorder))
+			}
 			superSources[id] = SuperSource(art: UInt16(properties.integer(at: Slot(2, 2))), artCut: UInt16(properties.integer(at: Slot(4, 2))),
 			                               artInFront: properties[6] != 0, artKey: properties.count >= 13 ? LumaKey(properties, preMultiplied: 7, clip: 8) : LumaKey(),
-			                               boxes: boxes, border: border)
+			                               boxes: boxes)
 		}
 	}
 }
@@ -245,7 +323,19 @@ extension SwitcherPicture {
 	static func border(_ data: [UInt8], widths: Int, opacity: Double, colour: Int) -> Border {
 		let width = { (i: Int) in Double(data.integer(at: Slot(widths + i * 2, 2))) / 100 / 18 }
 		let value = { (i: Int) in Double(data.integer(at: Slot(colour + i * 2, 2))) }
-		return Border(outer: width(0), inner: width(1), hue: value(0) / 3600, saturation: value(1) / 1000, luma: value(2) / 1000, opacity: opacity)
+		return Border(outer: (width(0), width(0)), inner: Crop(top: width(1), bottom: width(1), left: width(1), right: width(1)),
+		              hue: value(0) / 3600, saturation: value(1) / 1000, luma: value(2) / 1000, opacity: opacity)
+	}
+
+	/// A SuperSource box's own border, or nil when it's off. SSSB: SuperSource, box, on, -, outer width of its sides and of
+	/// its top and bottom, inner width left, right, top and bottom (UInt16, 4096 is one unit of 18 top to bottom), hue,
+	/// saturation, luma at 16. Read from BMDSwitcherAPI's IBMDSwitcherSuperSourceBoxBorder.
+	static func boxBorder(_ data: [UInt8]) -> Border? {
+		guard data.count >= 22, data[2] != 0 else { return nil }
+		let width = { (i: Int) in Double(data.integer(at: Slot(4 + i * 2, 2))) / 4096 / 18 }
+		let value = { (i: Int) in Double(data.integer(at: Slot(16 + i * 2, 2))) }
+		return Border(outer: (width(0), width(1)), inner: Crop(top: width(4), bottom: width(5), left: width(2), right: width(3)),
+		              hue: value(0) / 3600, saturation: value(1) / 1000, luma: value(2) / 1000, opacity: 1)
 	}
 }
 

@@ -9,17 +9,15 @@ import NIOPosix
 final class FlyKeys {
 	private let controllers: SwitcherConnections
 	private let state: SwitcherState
-	private let frame: TimeAmount
 	private let onChange: () -> Void
-	private var running = [[UInt64]: RepeatedTask]()
+	private var running = [[UInt64]: FrameTimer]()
 
 	/// Where KeDV and KKFP keep the same settings (KeDV offset, KKFP offset, size): size, position and rotation; border
 	/// widths; border softness, bevel and opacity; border colour; light source; mask.
 	private static let keyframeFields = [(4, 4, 20), (28, 24, 4), (32, 28, 5), (38, 34, 6), (44, 40, 2), (46, 42, 1), (48, 44, 8)]
 
-	init(_ controllers: SwitcherConnections, state: SwitcherState, frameRate: Double, onChange: @escaping () -> Void) {
+	init(_ controllers: SwitcherConnections, state: SwitcherState, onChange: @escaping () -> Void) {
 		(self.controllers, self.state, self.onChange) = (controllers, state, onChange)
-		frame = .nanoseconds(Int64(1_000_000_000 / frameRate))
 
 		// SFKF: mix effect, keyer, keyframe (1 A, 2 B).
 		controllers.when(title: "SFKF") { [self] data, _ in
@@ -34,7 +32,7 @@ final class FlyKeys {
 		// BMDSwitcherAPI's CBMDSwitcherKeyFlyParameters::ClearKeyFrame.
 		controllers.when(title: "RFKF") { [self] data, _ in
 			let data = Array(data)
-			guard data.count >= 3, (1 ... 2).contains(data[2]) else { return }
+			guard data.count >= 3, (1 ... 2).contains(data[2]), state["KeFS", UInt64(data[0]), UInt64(data[1])] != nil else { return }
 			send("KeFS", flyState(data[0], data[1]) { $0[Int(data[2]) + 1] = 0 })
 		}
 		// RFlK: -, mix effect, keyer, -, keyframe (1 A, 2 B, 3 full, 4 infinity), direction (for infinity).
@@ -87,7 +85,7 @@ final class FlyKeys {
 		let at: UInt8 = [1: 1, 2: 2, 3: 4, 4: 8][keyframe] ?? 0
 		send("KeFS", flyState(me, keyer) { $0[6] = 0 })
 		var step = 0
-		running[index] = MultiThreadedEventLoopGroup.currentEventLoop!.scheduleRepeatedTask(initialDelay: frame, delay: frame) { [self] task in
+		running[index] = FrameTimer(every: self.state.frame) { [self] task in
 			step += 1
 			send("KeDV", state.update("KeDV", index: index, length: start.count) { dve in
 				// Size, position and rotation move a step at a time; the other settings change at the end.

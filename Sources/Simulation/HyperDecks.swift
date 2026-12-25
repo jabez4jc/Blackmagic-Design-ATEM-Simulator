@@ -15,14 +15,14 @@ final class HyperDecks {
 	private let controllers: SwitcherConnections
 	private let state: SwitcherState
 	private let onChange: () -> Void
-	private var playing = [UInt64: RepeatedTask]()
+	private var playing = [UInt64: FrameTimer]()
 	/// Hundredths of a frame not yet played, for speeds that aren't whole frames.
 	private var remainder = [UInt64: Int]()
-	private var program: UInt64?
+	/// The sources on program after the last change.
+	private var program: Set<UInt16>?
 
 	init(_ controllers: SwitcherConnections, state: SwitcherState, onChange: @escaping () -> Void) {
 		(self.controllers, self.state, self.onChange) = (controllers, state, onChange)
-		program = programInput
 
 		// CXSS: mask, -, deck (UInt16), disk (Int16), clip (Int16). A new clip is cued to its start.
 		controllers.when(title: "CXSS") { [self] data, _ in
@@ -52,19 +52,22 @@ final class HyperDecks {
 		for deck in state.all("RXCP").map({ $0.integer(at: Slot(0, 2)) }) { run(deck) }
 	}
 
-	/// Auto roll: a deck whose input has just gone to program plays, if it's set to.
-	func programChanged() {
-		let now = programInput
-		guard now != program else { return }
-		program = now
-		for setup in state.all("RXMS") where setup.count >= 11 && setup[10] != 0 && setup.integer(at: Slot(8, 2)) == now {
+	/// Auto roll: a deck whose input has just been tallied on program plays, if it's set to, after its frame delay.
+	func programChanged(_ onProgram: Set<UInt16>) {
+		defer { program = onProgram }
+		guard let program, let loop = MultiThreadedEventLoopGroup.currentEventLoop else { return }
+		let taken = onProgram.subtracting(program)
+		guard !taken.isEmpty else { return }
+		// RXMS: deck, …, input (UInt16) at 8, auto roll, -, frame delay (UInt16).
+		for setup in state.all("RXMS") where setup.count >= 14 && setup[10] != 0 && taken.contains(UInt16(setup.integer(at: Slot(8, 2)))) {
 			let deck = setup.integer(at: Slot(0, 2))
-			send(status(deck) { $0[2] = 0; $0.write(100, at: Slot(6, 2)) })
-			run(deck)
+			guard state["RXCP", deck] != nil else { continue }
+			loop.scheduleTask(in: state.frame * Int64(setup.integer(at: Slot(12, 2)))) { [self] in
+				send(status(deck) { $0[2] = 0; $0.write(100, at: Slot(6, 2)) })
+				run(deck)
+			}
 		}
 	}
-
-	private var programInput: UInt64? { state["PrgI", 0].map { $0.integer(at: Slot(2, 2)) } }
 
 	private func deck(_ data: [UInt8]) -> UInt64? {
 		let deck = data.integer(at: Slot(2, 2))
@@ -129,7 +132,7 @@ final class HyperDecks {
 		guard let play = state["RXCP", deck], play.count >= 8, play[2] == 0, play.integer(at: Slot(6, 2)) != 0,
 			  let loop = MultiThreadedEventLoopGroup.currentEventLoop else { return }
 		let frame = TimeAmount.nanoseconds(1_000_000_000 / Int64(fps(deck)))
-		playing[deck] = loop.scheduleRepeatedTask(initialDelay: frame, delay: frame) { [self] _ in tick(deck) }
+		playing[deck] = FrameTimer(on: loop, every: frame) { [self] _ in tick(deck) }
 	}
 
 	private func tick(_ deck: UInt64) {

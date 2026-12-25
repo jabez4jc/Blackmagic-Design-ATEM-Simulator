@@ -33,7 +33,7 @@ class SwitcherHandler: HandlerWithTimer {
 	}
 		
 	final override func received(_ bytes: [UInt8], from address: SocketAddress) {
-		let packet = Packet(bytes: bytes)
+		guard let packet = Packet(bytes: bytes) else { return }
 		
 		if packet.isConnect {
 			let newId: UInt16
@@ -59,11 +59,7 @@ class SwitcherHandler: HandlerWithTimer {
 			)
 			connectionIdUpgrades.removeValue(forKey: UInt16(from: packet.connectionUID))
 		} else if let client = clients[UInt16(from: packet.connectionUID)] {
-			do {
-				try messageHandler.handle(messages: client.state.parse(packet), in: client.state)
-			} catch {
-				fatalError(error.localizedDescription)
-			}
+			messageHandler.handle(messages: client.state.parse(packet), in: client.state)
 		}
 	}
 

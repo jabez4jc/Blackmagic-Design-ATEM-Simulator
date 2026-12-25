@@ -66,26 +66,21 @@ public enum Media {
 		if let byteCount = uncompressedByteCount {
 			decompressed.reserveCapacity(byteCount / 8)
 		}
+		// A run never goes past the picture, however long the data says it is, nor is one cut short at the end read.
+		let limit = uncompressedByteCount.map { $0 / 8 } ?? .max
 		compressed.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) -> Void in
-			let pixelCount = compressed.count/8
-			var cursor = buffer.baseAddress!.bindMemory(to: UInt64.self, capacity: pixelCount)
-			let endPixel = cursor.advanced(by: pixelCount)
-			while cursor < endPixel {
-				if cursor.pointee == repeatMarker {
-					cursor = cursor.successor()
-					let repeatCount = UInt64(bigEndian: cursor.pointee)
-					cursor = cursor.successor()
-					let doublePixel = UInt64(bigEndian: cursor.pointee)
-					let doubleRGBA = rgba(from: doublePixel)
-					for _ in 0 ..< repeatCount {
-						decompressed.append(doubleRGBA)
-					}
-					cursor = cursor.successor()
+			let count = buffer.count / 8
+			func doublePixel(_ index: Int) -> UInt64 { UInt64(bigEndian: buffer.loadUnaligned(fromByteOffset: index * 8, as: UInt64.self)) }
+			var cursor = 0
+			while cursor < count, decompressed.count < limit {
+				if doublePixel(cursor) == repeatMarker {
+					guard cursor + 2 < count else { break }
+					let run = min(doublePixel(cursor + 1), UInt64(limit - decompressed.count))
+					decompressed.append(contentsOf: repeatElement(rgba(from: doublePixel(cursor + 2)), count: Int(run)))
+					cursor += 3
 				} else {
-					let doublePixel = UInt64(bigEndian: cursor.pointee)
-					decompressed.append(rgba(from: doublePixel))
-
-					cursor = cursor.successor()
+					decompressed.append(rgba(from: doublePixel(cursor)))
+					cursor += 1
 				}
 			}
 		}

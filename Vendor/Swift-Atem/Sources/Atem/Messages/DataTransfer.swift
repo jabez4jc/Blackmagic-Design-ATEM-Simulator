@@ -7,7 +7,7 @@
 
 extension Message.Do {
 	public struct RequestLock: SerializableMessage {
-		public static let title = Message.Title(string: "LOCK")
+		public static let title = Message.Title(string: "LOCK"), shortestLength = 4
 		public let store: UInt16
 		public let state: UInt16
 
@@ -29,7 +29,7 @@ extension Message.Do {
 	}
 
 	public struct RequestLockPosition: SerializableMessage {
-		public static let title = Message.Title(string: "PLCK")
+		public static let title = Message.Title(string: "PLCK"), shortestLength = 6
 		public let store: UInt16
 		public let index: UInt16
 		public let type: UInt16
@@ -106,7 +106,7 @@ extension Message.Did {
 
 extension Message.Do {
 	public struct StartDataTransfer: SerializableMessage {
-		public static let title = Message.Title(string: "FTSD")
+		public static let title = Message.Title(string: "FTSD"), shortestLength = Positions.mode.upperBound
 
 		public let transferID: UInt16
 		public let store: UInt16
@@ -208,7 +208,7 @@ extension Message.Do {
 	}
 
 	public struct SetFileDescription: SerializableMessage {
-		public static let title = Message.Title(string: "FTFD")
+		public static let title = Message.Title(string: "FTFD"), shortestLength = Positions.hash.upperBound
 
 		public let transferID: UInt16
 		public let name, description: String
@@ -216,12 +216,8 @@ extension Message.Do {
 
 		public init(with bytes: ArraySlice<UInt8>) throws {
 			transferID = UInt16(from: bytes[relative: Positions.transferID])
-			name = bytes[relative: Positions.name].withUnsafeBufferPointer({ (pointer) -> String in
-				String(cString: pointer.baseAddress!)
-			})
-			description = bytes[relative: Positions.description].withUnsafeBufferPointer({ (pointer) -> String in
-				String(cString: pointer.baseAddress!)
-			})
+			name = String(decoding: bytes[relative: Positions.name].prefix { $0 != 0 }, as: UTF8.self)
+			description = String(decoding: bytes[relative: Positions.description].prefix { $0 != 0 }, as: UTF8.self)
 			hash = bytes[relative: Positions.hash]
 		}
 
@@ -271,7 +267,7 @@ extension Message.Do {
 	}
 
 	public struct TransferData: SerializableMessage {
-		public static let title = Message.Title(string: "FTDa")
+		public static let title = Message.Title(string: "FTDa"), shortestLength = Positions.body
 
 		public let transferID: UInt16
 		public let body: [UInt8]
@@ -279,7 +275,7 @@ extension Message.Do {
 		public init(with bytes: ArraySlice<UInt8>) throws {
 			transferID = UInt16(from: bytes[relative: Positions.transferID])
 			let size = Int(UInt16(from: bytes[relative: Positions.size]))
-			assert(bytes.count-Positions.body >= size, "incorrect size")
+			guard bytes.count - Positions.body >= size else { throw Message.Error.serialising }
 			body = Array(bytes[relative: Positions.body ..< Positions.body + size])
 		}
 

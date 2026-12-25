@@ -28,7 +28,7 @@ class ControllerHandler: HandlerWithTimer {
 	}
 	
 	final override func received(_ bytes: [UInt8], from address: SocketAddress) {
-		let packet = Packet(bytes: bytes)
+		guard let packet = Packet(bytes: bytes) else { return }
 
 		do {
 			if let connectionState = connectionState, packet.connectionUID == connectionState.id {

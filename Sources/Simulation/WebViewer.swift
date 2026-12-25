@@ -200,7 +200,7 @@ public final class WebViewer {
 			guard parts.count == 2, let id = Int(parts[1]) else { return Self.notFound }
 			switch parts[0] {
 			case "capture":
-				let (width, height) = lock.withLock { model.frameSize }
+				let (width, height) = lock.withLock { picture.frameSize }
 				guard body.count == width * height * 4 else { return Response(status: .badRequest, type: "text/plain", body: Array("Wrong size".utf8)) }
 				guard let done = lock.withLock({ captures.removeValue(forKey: id) }) else { return Self.notFound }
 				done(Data(body))
@@ -232,7 +232,7 @@ public final class WebViewer {
 			let (picture, model) = lock.withLock { (self.picture, self.model) }
 			var object = picture.json
 			object["model"] = model.name
-			object["frameSize"] = [model.frameSize.width, model.frameSize.height]
+			object["frameSize"] = [picture.frameSize.width, picture.frameSize.height]
 			object["control"] = control != nil
 			lock.withLock {
 				// The control page reads the picture too (`?control`), but can't render captures or samples.
@@ -385,7 +385,11 @@ extension SwitcherPicture {
 			"preview": keyed(preview) { Int($0) },
 			"transitions": keyed(transitions) { $0.json },
 			"fadeToBlack": keyed(fadeToBlack) { $0 },
-			"aux": keyed(aux) { Int($0) },
+			"aux": Dictionary(uniqueKeysWithValues: aux.map { ("\($0.key)", Int($0.value)) }),
+			"previewTransition": previewTransition.sorted(),
+			"onProgram": onProgram.map { Int($0) },
+			"onPreview": onPreview.map { Int($0) },
+			"cleanFeedKeys": (1 ... 4).map { downstreamKeys(inCleanFeed: $0) },
 			"mediaPlayerStills": keyed(mediaPlayerStills) { $0 },
 			"mediaPlayerClips": keyed(mediaPlayerClips) { ["clip": $0.clip, "playing": $0.playing, "frame": $0.frame] },
 			"colours": keyed(colours) { [$0.hue, $0.saturation, $0.luma] },
@@ -393,7 +397,7 @@ extension SwitcherPicture {
 			"keys": keyed(keys) { $0.map(\.json) },
 			"nextKeys": keyed(nextKeys) { Int($0) },
 			"downstreamKeys": downstreamKeys.map { key -> [String: Any] in
-				var object: [String: Any] = ["fill": Int(key.fill), "cut": Int(key.cut), "amount": key.amount, "luma": key.luma.json]
+				var object: [String: Any] = ["fill": Int(key.fill), "cut": Int(key.cut), "amount": key.amount, "onPreview": key.onPreview, "luma": key.luma.json]
 				object["mask"] = key.mask?.json
 				return object
 			},
@@ -402,9 +406,9 @@ extension SwitcherPicture {
 				object["boxes"] = source.boxes.map { box -> [String: Any] in
 					var object: [String: Any] = ["source": Int(box.source), "x": box.x, "y": box.y, "size": box.size]
 					object["crop"] = box.crop?.json
+					object["border"] = box.border?.json
 					return object
 				}
-				object["border"] = source.border?.json
 				return object
 			},
 		]
@@ -434,7 +438,7 @@ extension SwitcherPicture.Crop {
 }
 
 extension SwitcherPicture.Border {
-	var json: [String: Any] { ["outer": outer, "inner": inner, "hue": hue, "saturation": saturation, "luma": luma, "opacity": opacity] }
+	var json: [String: Any] { ["outer": [outer.sides, outer.ends], "inner": inner.json, "hue": hue, "saturation": saturation, "luma": luma, "opacity": opacity] }
 }
 
 extension SwitcherPicture.LumaKey {
@@ -455,7 +459,7 @@ extension SwitcherPicture.Transition {
 			"graphic": ["fill": Int(graphic.fill), "cut": Int(graphic.cut), "keyed": graphic.keyed], "graphicKey": graphicKey.json,
 			"reverse": reverse,
 			"stinger": ["player": stinger.player, "preroll": stinger.preroll, "duration": stinger.duration, "trigger": stinger.trigger,
-			            "mixRate": stinger.mixRate],
+			            "mixRate": stinger.mixRate], "stingerKey": stingerKey.json,
 		]
 	}
 }

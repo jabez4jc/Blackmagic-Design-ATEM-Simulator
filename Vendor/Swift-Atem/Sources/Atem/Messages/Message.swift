@@ -90,9 +90,13 @@ public protocol DeserializableMessage: CustomDebugStringConvertible {
 	/// - Parameter bytes: the binary string to interpret
 	/// - Throws: when the message cannot be interpreted
 	init(with bytes: ArraySlice<UInt8>) throws
+
+	/// The fewest bytes ``init(with:)`` can read. A shorter message is left out: anything can send to the port.
+	static var shortestLength: Int {get}
 }
 
 extension Message.Deserializable {
+	public static var shortestLength: Int { 0 }
 	static func prefix() -> [UInt8] { return title.number.bytes }
 	func execute(_ unknownHandler: Any) {
 		let handler = unknownHandler as! (Self)->Void

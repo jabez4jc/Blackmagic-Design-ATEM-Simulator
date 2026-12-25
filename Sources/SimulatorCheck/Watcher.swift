@@ -38,6 +38,8 @@ final class Watcher {
 	enum FMLv: Title { static let title = Message.Title(string: "FMLv") }
 	enum FDLv: Title { static let title = Message.Title(string: "FDLv") }
 	enum FASP: Title { static let title = Message.Title(string: "FASP") }
+	enum FASD: Title { static let title = Message.Title(string: "FASD") }
+	enum FMTl: Title { static let title = Message.Title(string: "FMTl") }
 	enum MPfe: Title { static let title = Message.Title(string: "MPfe") }
 	enum CCdP: Title { static let title = Message.Title(string: "CCdP") }
 	enum MPCS: Title { static let title = Message.Title(string: "MPCS") }
@@ -54,7 +56,6 @@ final class Watcher {
 	enum CKDV: Title { static let title = Message.Title(string: "CKDV") }
 	enum CKMs: Title { static let title = Message.Title(string: "CKMs") }
 	enum CDsM: Title { static let title = Message.Title(string: "CDsM") }
-	enum CSBd: Title { static let title = Message.Title(string: "CSBd") }
 	enum CMPS: Title { static let title = Message.Title(string: "CMPS") }
 	enum CVdM: Title { static let title = Message.Title(string: "CVdM") }
 	enum CMPP: Title { static let title = Message.Title(string: "CMPP") }
@@ -76,6 +77,9 @@ final class Watcher {
 	enum SRsv: Title { static let title = Message.Title(string: "SRsv") }
 	enum SRcl: Title { static let title = Message.Title(string: "SRcl") }
 	enum CTTp: Title { static let title = Message.Title(string: "CTTp") }
+	enum FTSD: Title { static let title = Message.Title(string: "FTSD") }
+	enum FTFD: Title { static let title = Message.Title(string: "FTFD") }
+	enum FTDa: Title { static let title = Message.Title(string: "FTDa") }
 	enum CPvI: Title { static let title = Message.Title(string: "CPvI") }
 	enum DCut: Title { static let title = Message.Title(string: "DCut") }
 	enum CTWp: Title { static let title = Message.Title(string: "CTWp") }
@@ -141,7 +145,7 @@ final class Watcher {
 			record(MPAS.self, switcher); record(InMp.self, switcher); record(AROP.self, switcher)
 			record(FI2P.self, switcher); 			record(vsDp.self, switcher); record(vscR.self, switcher); record(vspg.self, switcher); record(InVs.self, switcher)
 			record(RIMs.self, switcher); record(RILo.self, switcher); record(RIMd.self, switcher); record(RSDs.self, switcher); record(RSis.self, switcher); record(RSpr.self, switcher)
-			record(FMLv.self, switcher); record(FDLv.self, switcher); record(FASP.self, switcher); record(MPfe.self, switcher); record(CCdP.self, switcher); record(MPCS.self, switcher); record(RCPS.self, switcher)
+			record(FMLv.self, switcher); record(FDLv.self, switcher); record(FASP.self, switcher); record(FASD.self, switcher); record(FMTl.self, switcher); record(MPfe.self, switcher); record(CCdP.self, switcher); record(MPCS.self, switcher); record(RCPS.self, switcher)
 			record(KBfT.self, switcher); record(KeBP.self, switcher); record(FEna.self, switcher); record(FMAO.self, switcher); record(FIEP.self, switcher); record(auSE.self, switcher); record(auSS.self, switcher); record(FTDE.self, switcher)
 			record(RXSS.self, switcher); record(RXCP.self, switcher); record(KACC.self, switcher)
 			record(LdPr.self, switcher); record(TWpP.self, switcher); record(FMMT.self, switcher); record(TlMe.self, switcher)

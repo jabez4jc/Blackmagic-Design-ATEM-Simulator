@@ -9,6 +9,7 @@
 import Foundation
 import Atem
 import NIOHTTP1
+import NIOPosix
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -27,11 +28,24 @@ for model in SwitcherModel.all {
 	check(model.name.hasPrefix("ATEM ") && model.protocolVersion.hasPrefix("2.") && model.initialState.count > 1, "bad recording \(model.name) \(model.firmware)")
 	// InPr byte 26: the names are the factory ones.
 	let renamed = SwitcherModel.commands(in: model.initialState).filter { $0.title == "InPr" && model.initialState[$0.packet][$0.data.lowerBound + 26] == 0 }
-	check(renamed.isEmpty, "\(renamed.count) of \(model.name)'s inputs were renamed by the recording's owner: run Scripts/restore-default-names.py")
+	check(renamed.isEmpty, "\(renamed.count) of \(model.name)'s inputs were renamed by the recording's owner: run Scripts/restore-factory-state.py")
 	check((1 ... 4).allSatisfy { model.sourceNames[$0] == "Camera \($0)" }, "\(model.name)'s inputs aren't Camera 1, Camera 2 …")
 	check((model.photo == nil) == (model.name == "ATEM Television Studio HD"), "\(model.name) has no photo address")
 	check((model.portsDrawing == nil) == ["ATEM Mini", "ATEM Television Studio HD"].contains(model.name), "\(model.name) has no drawing of its ports")
 	check(model.stateReplaysRecording, "\(model.name)'s state doesn't replay its recording byte for byte")
+	// The tally the simulator works out from the recorded sources, keys and transitions is the one the switcher sent.
+	// TlSr: count (UInt16), then source (UInt16) and bits (1 program, 2 preview) for each.
+	let state = SwitcherState(recording: model.initialState, protocolVersion: model.protocolNumber, hasOneDVE: model.hasOneDVE)
+	let picture = SwitcherPicture.of(state), tally = state["TlSr"] ?? []
+	// A new switcher has input 1 on program and preview, no keys on air, and no stream key (SRSU bytes 576 to 1087).
+	check((state.all("PrgI") + state.all("PrvI")).allSatisfy { $0[2] == 0 && $0[3] == 1 } && (state.all("KeOn").map { $0[2] } + state.all("DskS").map { $0[1] }).allSatisfy { $0 == 0 }
+	      && state["SRSU"].map { $0[576 ..< 1088].allSatisfy { $0 == 0 } } ?? true,
+	      "\(model.name)'s recording has its owner's switching state or stream key: run Scripts/restore-factory-state.py")
+	for at in stride(from: 2, to: tally.count - 2, by: 3).prefix(Int(tally.integer(at: Slot(0, 2)))) {
+		let source = UInt16(tally.integer(at: Slot(at, 2)))
+		check(tally[at + 2] & 3 == (picture.onProgram.contains(source) ? 1 : 0) | (picture.onPreview.contains(source) ? 2 : 0),
+		      "\(model.name)'s source \(source) has tally \(tally[at + 2]) in the recording, program \(picture.onProgram.contains(source)), preview \(picture.onPreview.contains(source)) here")
+	}
 }
 let connectors = Dictionary(uniqueKeysWithValues: SwitcherModel.all.map { ($0.name, $0.inputConnectors) })
 check(connectors["ATEM Television Studio HD"] == "1–4 HDMI, 5–8 SDI" && connectors["ATEM 1 M/E Production Studio 4K"] == "1 HDMI or SDI, 2–10 SDI",
@@ -213,10 +227,6 @@ watcher.wait(5, "no SSSB for box 2 with its border on") { watcher.messages("SSSB
 watcher.wait(5, "no initial MPSp, VidM, FMPP or FAIP") { ["MPSp", "VidM", "FMPP", "FAIP"].allSatisfy { !watcher.messages($0).isEmpty } }
 watcher.send(Watcher.CMPS.self, [0, 50, 0, 100, 0, 0, 0, 0])
 watcher.wait(5, "no MPSp with clips of 50 and 100 frames and 50 unassigned") { watcher.messages("MPSp").last?[0 ..< 10] == [0, 50, 0, 100, 0, 0, 0, 0, 0, 50] }
-let videoMode = watcher.messages("VidM").last![0]
-watcher.send(Watcher.CVdM.self, [videoMode == 3 ? 4 : 3, 0, 0, 0])
-watcher.wait(5, "no VidM with the new video mode") { watcher.messages("VidM").last?[0] == (videoMode == 3 ? 4 : 3) }
-watcher.send(Watcher.CVdM.self, [videoMode, 0, 0, 0])
 let followVideo = watcher.messages("FMPP").last![0]
 watcher.send(Watcher.CMPP.self, [1, followVideo == 0 ? 1 : 0, 0, 0])
 watcher.wait(5, "no FMPP with audio follow video changed") { watcher.messages("FMPP").last?[0] == (followVideo == 0 ? 1 : 0) }
@@ -281,19 +291,29 @@ watcher.send(Watcher.CKfT.self, [0, 0, 0, 0, 0, 2, 0, 0])
 watcher.wait(5, "key 1's type and fill never changed") {
 	watcher.messages("KeBP").last { $0[0] == 0 && $0[1] == 0 }.map { $0[2] == 0 && $0[6 ..< 8] == [0, 2] } ?? false
 }
-// Key 1 to chroma (CKTp: mask, mix effect, keyer, type), as ASC's Chroma tab does: KeBP follows, and no KBfT, which this
-// recording only has in its initial state (the simulator once sent a made-up short one, and ASC dropped the connection).
-let recordedKBfT = watcher.messages("KBfT").count
-watcher.send(Watcher.CKTp.self, [1, 0, 0, 1, 0, 0, 0, 0])
-watcher.wait(5, "key 1 never became a chroma key") { watcher.messages("KeBP").last { $0[0] == 0 && $0[1] == 0 }?[2] == 1 }
-check(watcher.messages("KBfT").count == recordedKBfT, "the simulator sent a KBfT")
-// Fade to black enabled (at 1), aux output 1's dim level (CFAO mask 8) and an analog input's mic power (CFEP mask 2).
+// Key 1 to chroma (CKTp: mask, mix effect, keyer, type), as ASC's Chroma tab does: KeBP follows, with the fill the key
+// remembers for chroma, input 4. Back to luma, it has the fill it had: KBfT (mix effect, keyer, type, -, fill, cut) kept
+// it. KBfT is always 8 bytes (the simulator once sent a made-up short one, and ASC dropped the connection).
+for (type, fill) in [(UInt8(1), UInt8(4)), (0, 2)] {
+	watcher.send(Watcher.CKTp.self, [1, 0, 0, type, 0, 0, 0, 0])
+	watcher.wait(5, "key 1 never got key type \(type) with input \(fill) as its fill") {
+		watcher.messages("KeBP").last { $0[0] == 0 && $0[1] == 0 }.map { $0[2] == type && $0[6 ..< 8] == [0, fill] } ?? false
+	}
+}
+check(watcher.messages("KBfT").contains { $0[0 ..< 3] == [0, 0, 0] && $0[4 ..< 6] == [0, 2] }, "key 1 didn't remember its luma fill")
+check(watcher.messages("KBfT").allSatisfy { $0.count == 8 }, "the simulator sent a short KBfT")
+// Fade to black enabled (at 1), aux output 1's dim level (CFAO mask 8) and an analog input's mic power (CFEP mask 1).
 watcher.send(Watcher.FEna.self, [0, 0, 0, 0])
 watcher.wait(5, "fade to black was never disabled") { watcher.messages("FEna").last?[1] == 0 }
+let fades = watcher.messages("FtbS").count
+watcher.send(Watcher.FtbA.self, [0, 0, 0, 0])
+Thread.sleep(forTimeInterval: 0.3)
+check(watcher.messages("FtbS").count == fades, "M/E 1 faded to black while that's disabled")
+watcher.send(Watcher.FEna.self, [0, 1, 0, 0])
 watcher.send(Watcher.CFAO.self, [8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30])
 watcher.wait(5, "aux output 1's dim level never changed") { watcher.messages("FMAO").last { $0[0] == 0 }?[10 ..< 12] == [0, 30] }
 let analogInput = Array(watcher.messages("FIEP").first![0 ..< 2])
-watcher.send(Watcher.CFEP.self, [2, 0] + analogInput + [0, 1, 0, 0])
+watcher.send(Watcher.CFEP.self, [1, 0] + analogInput + [1, 0, 0, 0])
 watcher.wait(5, "analog input \(analogInput)'s mic power never changed") { watcher.messages("FIEP").last { Array($0[0 ..< 2]) == analogInput }?[3] == 1 }
 // Aux shadow: enable it for an aux (aux, -, input, enabled).
 let shadow = watcher.messages("auSE").first!
@@ -354,6 +374,26 @@ watcher.wait(5, "tally after the cut (TlIn \(watcher.latest("TlIn").map { $0.map
 	tally(preview) == (1, 1) && tally(program) == (2, 2)
 }
 
+// Frames keep time whatever their work takes: 40 of 5 ms with 4 ms of work each last 0.2 s, not 0.36 s or more. The best
+// of three, for a busy computer.
+let frameLoops = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+func secondsOf40Frames() -> Double {
+	let done = DispatchSemaphore(value: 0), start = Date()
+	frameLoops.next().execute {
+		var frames = 0
+		_ = FrameTimer(every: .milliseconds(5)) { timer in
+			let worked = Date() + 0.004
+			while Date() < worked {}
+			frames += 1
+			if frames == 40 { timer.cancel(); done.signal() }
+		}
+	}
+	done.wait()
+	return Date().timeIntervalSince(start)
+}
+let framesSeconds = (0 ..< 3).map { _ in secondsOf40Frames() }.min()!
+check(framesSeconds > 0.19 && framesSeconds < 0.3, "40 frames of 5 ms took \(framesSeconds) s")
+
 // Auto runs 10 frames of TrPs, then swaps back.
 let positionsBefore = watcher.messages("TrPs").count
 let autoStart = Date()
@@ -391,7 +431,7 @@ watcher.wait(5, "never cut back from black") { watcher.latest("FtbS").map { $0[1
 
 // Downstream key 1 Auto, on air (protocol 2.29+ layout: flag, keyer, towards on air).
 watcher.send(Watcher.DDsA.self, [1, 0, 1, 0])
-watcher.wait(5, "downstream key 1 never went on air") { watcher.latest("DskS").map { $0[1] == 1 && $0[2] == 0 } ?? false }
+watcher.wait(5, "downstream key 1 never went on air, with its next transition off air") { watcher.latest("DskS").map { $0[1] == 1 && $0[2] == 0 && $0[4] == 0 } ?? false }
 
 // Input rename: mask 1 (long name), input 1, long name.
 let newName = Array("Check camera".utf8)
@@ -511,6 +551,25 @@ check(leftLevel > -4000 && leftLevel < 0, "a source's level is \(leftLevel) cB, 
 Thread.sleep(forTimeInterval: 0.3)
 check(watcher.messages("FDLv").count == meterTicks, "levels kept coming after they were stopped")
 
+// An audio source's on-air light (FMTl) follows its mix option: input 1 on AFV (CFSP mask 256, mix option 4) is on air
+// while input 1 is on program. As dual mono (CFIP mask 1, configuration 4) it has two mono sources, each with a light.
+let stereoSource: [UInt8] = [255, 255, 255, 255, 255, 255, 1, 0], leftSource: [UInt8] = [255, 255, 255, 255, 255, 255, 255, 0], rightSource: [UInt8] = [255, 255, 255, 255, 255, 255, 255, 1]
+func light(_ source: [UInt8]) -> UInt8? {
+	guard let tally = watcher.messages("FMTl").last else { return nil }
+	return stride(from: 8, to: 8 + Int(tally[1]) * 11, by: 11).first { Array(tally[$0 ..< $0 + 10]) == source + [0, 1] }.map { tally[$0 + 10] }
+}
+watcher.send(Watcher.CFSP.self, [1, 0, 0, 1, 0, 0, 0, 0] + stereoSource + [UInt8](repeating: 0, count: 28) + [4, 0, 0, 0])
+watcher.send(Watcher.CPgI.self, [0, 0, 0, 1])
+watcher.wait(5, "input 1's audio isn't on air on AFV with input 1 on program") { light(stereoSource) == 1 }
+watcher.send(Watcher.CPgI.self, [0, 0, 0, 2])
+watcher.wait(5, "input 1's audio is still on air on AFV with input 2 on program") { light(stereoSource) == 0 }
+watcher.send(Watcher.CFIP.self, [1, 0, 0, 1, 4, 0, 0, 0])
+watcher.wait(5, "input 1 didn't get two mono sources as dual mono") {
+	light(leftSource) == 0 && light(rightSource) == 0 && light(stereoSource) == nil && watcher.messages("FASD").contains { $0[1] == 1 && Array($0[8 ..< 16]) == stereoSource }
+}
+watcher.send(Watcher.CFIP.self, [1, 0, 0, 1, 2, 0, 0, 0])
+watcher.wait(5, "input 1 didn't get its stereo source back") { light(leftSource) == nil && light(stereoSource) == 0 }
+
 // Still capture into the first free slot, named as a switcher names it, then clearing it.
 func stillSlots() -> [UInt16: [UInt8]] {
 	var slots = [UInt16: [UInt8]]()
@@ -531,6 +590,21 @@ watcher.wait(5, "still 4 was never renamed") {
 	stillSlots()[3].map { String(decoding: $0[24...].prefix { $0 != 0 }, as: UTF8.self) == "Renamed still" && Array($0[5 ..< 21]) == oldHash } ?? false
 }
 
+// Broken transfer messages, which anything can send to the port: too short, or with less data than they say, they're left
+// out; a picture over 8K is refused; a run far longer than the picture ends with it, as does one cut short at the end.
+watcher.send(Watcher.FTSD.self, []); watcher.send(Watcher.FTFD.self, []); watcher.send(Watcher.FTDa.self, []); watcher.send(Watcher.FTDa.self, [0x70, 1, 0xff, 0xff, 0])
+let refusals = watcher.messages("FTDE").count
+watcher.send(Watcher.FTSD.self, [0x70, 1, 0, 0, 0, 0, 0, UInt8(freeSlot), 0xff, 0xff, 0xff, 0xf8, 0, 1, 0, 0])
+watcher.wait(5, "a 4 GB still wasn't refused") { watcher.messages("FTDE").count == refusals + 1 }
+let marker = [UInt8](repeating: 0xfe, count: 8), endlessRun = marker + [UInt8](repeating: 0xff, count: 8) + [UInt8](repeating: 0x40, count: 8) + marker
+watcher.send(Watcher.FTSD.self, [0x70, 1, 0, 0, 0, 0, 0, UInt8(freeSlot)] + withUnsafeBytes(of: UInt32(rgba.count).bigEndian, Array.init) + [0, 1, 0, 0])
+watcher.send(Watcher.FTFD.self, [0x70, 1] + [UInt8](repeating: 0x41, count: 210))  // names that fill their fields
+watcher.send(Watcher.FTDa.self, [0x70, 1, 0, UInt8(endlessRun.count)] + endlessRun)
+watcher.wait(10, "a still with an endless run was never completed") { stillSlots()[freeSlot]?[4] == 1 && still!.slot == freeSlot }
+check(still!.name == String(repeating: "A", count: 64) && still!.rgba.count == rgba.count, "a still with an endless run decoded to \(still!.rgba.count) bytes")
+watcher.send(Watcher.CSTL.self, [UInt8(freeSlot), 0, 0, 0])
+watcher.wait(5, "that still was never cleared") { stillSlots()[freeSlot]?[4] == 0 }
+
 // Camera control: set camera 1's video parameter 13 (Int8) to 5, then adjust it by +3; also a new Float parameter.
 func camera(_ source: UInt8, _ category: UInt8, _ parameter: UInt8) -> [UInt8]? { watcher.messages("CCdP").last { Array($0[0 ..< 3]) == [source, category, parameter] } }
 watcher.send(Watcher.CCmd.self, [1, 1, 13, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0])
@@ -539,6 +613,12 @@ watcher.send(Watcher.CCmd.self, [1, 1, 13, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0
 watcher.wait(5, "camera 1 parameter 1.13 never became 8") { camera(1, 1, 13)?[16] == 8 }
 watcher.send(Watcher.CCmd.self, [2, 0, 3, 0, 0x80, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x04, 0x00, 0, 0, 0, 0, 0, 0])
 watcher.wait(5, "camera 2's aperture never became 0.5") { camera(2, 0, 3).map { $0[3] == 0x80 && $0[7] == 1 && $0[16] == 4 && $0[17] == 0 } ?? false }
+
+// A 64-bit parameter at its limit stays there when it's adjusted further.
+let largest: [UInt8] = [0x7f] + [UInt8](repeating: 0xff, count: 7)
+watcher.send(Watcher.CCmd.self, [1, 200, 200, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0] + largest)
+watcher.send(Watcher.CCmd.self, [1, 200, 200, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0] + largest)
+watcher.wait(5, "a 64-bit camera parameter didn't stay at its limit") { watcher.messages("CCdP").filter { Array($0[0 ..< 3]) == [1, 200, 200] }.map { Array($0[16...]) } == [largest, largest] }
 
 // 600 more camera parameters, as when ATEM Software Control sets up a big switcher's cameras: the state a new
 // controller gets has that many separate messages, which must still be packed into few enough packets to be sent.
@@ -584,6 +664,11 @@ watcher.send(Watcher.SCPS.self, [0x0f, 0, 1, 0, 1, 0, 0, 0])
 watcher.wait(5, "media player 1 never stopped on the clip's last frame") {
 	watcher.messages("RCPS").last.map { $0[0] == 0 && $0[1] == 0 && $0[4] == 0 && $0[5] == 2 } ?? false
 }
+// Cueing it back is frame 0, without the command naming the frame.
+watcher.send(Watcher.SCPS.self, [0x04, 0, 0, 0, 1, 0, 0, 0])
+watcher.wait(5, "media player 1 never went back to the clip's first frame") {
+	watcher.messages("RCPS").last.map { $0[0] == 0 && $0[3] == 1 && $0[4] == 0 && $0[5] == 0 } ?? false
+}
 watcher.send(Watcher.SCPS.self, [0x0f, 0, 1, 1, 1, 0, 0, 0])
 watcher.wait(5, "media player 1 never looped the clip") {
 	watcher.messages("RCPS").filter { $0[0] == 0 && $0[1] == 1 }.map { $0[5] }.drop { $0 != 2 }.contains(0)
@@ -619,6 +704,15 @@ watcher.send(Watcher.CLMP.self, [])
 watcher.wait(5, "the media pool was never cleared") {
 	stillSlots().values.allSatisfy { $0[4] == 0 } && watcher.messages("MPCS").last { $0[0] == 0 }.map { $0[1] == 0 } ?? false
 }
+// The video standard: one the switcher doesn't have (720p50) is refused; a new one erases the media pool.
+watcher.send(Watcher.Capt.self, [])
+watcher.wait(5, "no capture announced in still 1") { stillSlots()[0]?[4] == 1 }
+let videoMode = watcher.messages("VidM").last![0], videoModes = watcher.messages("VidM").count
+watcher.send(Watcher.CVdM.self, [4, 0, 0, 0])
+watcher.send(Watcher.CVdM.self, [videoMode == 12 ? 13 : 12, 0, 0, 0])
+watcher.wait(5, "a new video standard didn't erase the media pool") { watcher.messages("VidM").last?[0] == (videoMode == 12 ? 13 : 12) && stillSlots()[0]?[4] == 0 }
+check(watcher.messages("VidM").count == videoModes + 1, "the switcher took a video standard it doesn't have")
+watcher.send(Watcher.CVdM.self, [videoMode, 0, 0, 0])
 
 // HyperDeck 1 (connected in the recording, on input 8, auto roll on, 30 frames a second): choose clip 10 (26 s 22 f),
 // cue it 12 frames before its end and play it as a single clip, so it stops on its last frame. Then jog back 5 frames.
@@ -641,7 +735,7 @@ watcher.send(Watcher.CXCP.self, [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 watcher.wait(5, "HyperDeck 1 never stopped") { watcher.messages("RXCP").last { $0[1] == 0 }?[2] == 1 }
 
 // What the multiview draws of masks, crops and borders: a luma key's and a downstream key's mask, a DVE key's crop and
-// dark red border, and SuperSource box 1's crop and the boxes' cyan border.
+// dark red border, and SuperSource box 1's crop and cyan border.
 watcher.send(Watcher.CKMs.self, [0x1f, 0, 0, 1, 0, 0, 0xdc, 0xd8, 0xc1, 0x80, 0xf0, 0x60])
 watcher.send(Watcher.CDsM.self, [0x1f, 0, 1, 0, 0, 0, 0xdc, 0xd8, 0, 0, 0x3e, 0x80])
 watcher.send(Watcher.CKTp.self, [1, 0, 1, 3, 0, 0, 0, 0])
@@ -651,7 +745,7 @@ dve[28] = 1; dve[33] = 50; dve[40] = 100; dve.replaceSubrange(44 ..< 48, with: [
 dve[51] = 1; dve.replaceSubrange(52 ..< 58, with: [7, 0xd0, 0, 0, 0x0f, 0xa0])  // top 2000, left 4000
 watcher.send(Watcher.CKDV.self, dve)
 watcher.send(Watcher.CSBP.self, [1, 0x61, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0x0b, 0xb8, 0, 0, 0x17, 0x70, 0, 0])
-watcher.send(Watcher.CSBd.self, [7, 5, 0, 1, 0, 0, 0, 50, 0, 0, 0, 0, 0, 0, 7, 8, 3, 0xe8, 1, 0xf4, 0, 0, 0, 0])
+watcher.send(Watcher.CSSB.self, [3, 0x87, 0, 0, 1, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 8, 3, 0xe8, 1, 0xf4])
 func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 0.001 } ?? false }
 watcher.wait(5, "the picture never had the masks, crops and borders") {
 	let picture = pictureLock.withLock { latestPicture }
@@ -659,9 +753,9 @@ watcher.wait(5, "the picture never had the masks, crops and borders") {
 	return near(keys[0].mask?.bottom, -9) && near(keys[0].mask?.left, -16) && near(keys[0].mask?.right, -4)
 		&& near(picture.downstreamKeys.first?.mask?.right, 16)
 		&& near(keys[1].crop?.top, 2.0 / 18) && near(keys[1].crop?.left, 4.0 / 32)
-		&& near(keys[1].border?.outer, 0.5 / 18) && near(keys[1].border?.luma, 0.5)
+		&& near(keys[1].border?.outer.sides, 0.5 / 18) && near(keys[1].border?.luma, 0.5)
 		&& near(box.crop?.top, 3.0 / 18) && near(box.crop?.left, 6.0 / 32)
-		&& near(superSource.border?.hue, 0.5) && near(superSource.border?.outer, 0.5 / 18)
+		&& near(box.border?.hue, 0.5) && near(box.border?.outer.ends, 0.5 / 18)
 }
 // A chroma key samples its key colour from under the box, then removes that colour and keeps others.
 watcher.send(Watcher.CKTp.self, [1, 0, 0, 1, 0, 0, 0, 0])
@@ -705,7 +799,7 @@ check(part.status == .partialContent && part.body == Array("2345".utf8) && part.
 	&& part.headers.contains { $0 == ("Content-Range", "bytes 2-5/10") }, "an input file's byte range isn't served")
 check(request(.GET, "/input/4").status == .notFound, "the browser viewer serves an input that has no file")
 // Still capture and chroma sampling go to an open page (one asked for the picture just now) and come back by POST.
-let (frameWidth, frameHeight) = model.frameSize
+let (frameWidth, frameHeight) = pictureLock.withLock { latestPicture.frameSize }
 var captured: Data??, sampled: (red: Double, green: Double, blue: Double)??
 web.capture { captured = $0 }
 web.sample(4, in: SwitcherPicture.Sample(x: 0, y: 0, size: 0.1)) { sampled = $0 }
@@ -831,5 +925,5 @@ check(fetch("/api/power", method: "POST", headers: ["X-File-Name": "x"], body: D
 control.web.stop()
 control.stop()
 
-print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture, stills and input files and takes captures and samples from a page (also over TCP), the control page powers the switcher, changes its model, keeps input files (also over TCP), refuses changes from other sites and computers until allowed and keeps its settings, and new controllers get the current state")
+print("PASS: \(SwitcherModel.all.count) recordings load; as \(model.name): 1920x1080 still uploaded, decoded, announced and downloaded (\(String(format: "%.1f", downloadSeconds)) s), a download cancelled; clip placeholder downloaded; multiview source, layout and overlay changes applied and broadcast; settings (SuperSource boxes, media pool split, video mode, Fairlight input and master properties, loudness, talkback microphone gain, tally config, key type and fill, fade to black enabled, Fairlight aux outputs and analog inputs and aux shadow included), timecode, display clock, fly keys, resets, startup state save and clear, cut and tally, \(String(format: "%.2f", autoSeconds)) s auto, a flip-flop wipe, fade to black and cut, downstream key auto, input rename and name reset, macro record, upload, download (as steps), run (\(String(format: "%.2f", macroSeconds)) s), rename and saving work, recording and streaming start, count and stop, audio meters (\(meterTicks)/s for \(fairlightSources.count) sources) start and stop, still \(freeSlot + 1) captured and cleared, still 4 renamed, broken transfer messages left out, an audio routing output reset, a Fairlight mic pad turned on, remote sources added, set, rekeyed and removed, a VISCA IP camera added, set, pinged and removed, camera control set and adjusted (and 600 parameters reach a new controller), a 3-frame clip uploaded, named, downloaded, played and looped and run by a stinger from its preroll, its audio renamed and cleared, a camera model set, kept within the media pool split; key, downstream key and SuperSource masks, crops and borders reach the picture; a chroma key samples and removes its key colour, the media pool cleared, a HyperDeck clip chosen, played, stopped at its end, jogged and auto rolled, the browser viewer serves its page, picture, stills and input files and takes captures and samples from a page (also over TCP), the control page powers the switcher, changes its model, keeps input files (also over TCP), refuses changes from other sites and computers until allowed and keeps its settings, and new controllers get the current state")
 exit(0)

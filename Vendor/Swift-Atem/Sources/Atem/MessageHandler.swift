@@ -51,9 +51,10 @@ public class ContextualMessageHandler: MessageParser {
 		try? handle(rawMessage: ArraySlice(Array(title.utf8) + data), in: context)
 	}
 
-	final func handle(messages: [RawMessage], in context: Context) throws {
+	/// A message that doesn't parse is left out; the others still count.
+	final func handle(messages: [RawMessage], in context: Context) {
 		for message in messages {
-			try handle(rawMessage: message, in: context)
+			do { try handle(rawMessage: message, in: context) } catch { print("ignored a message:", error) }
 		}
 	}
 }
@@ -107,6 +108,7 @@ public class MessageParser {
 		if Self.trace { FileHandle.standardError.write(Data("<- \(String(decoding: bytes[titlePosition], as: UTF8.self)) \(bytes[titlePosition.endIndex...].prefix(16).map { String(format: "%02x", $0) }.joined())\n".utf8)) }
 		if let handler = handlerRegister[title] {
 			let type = eventRegister[title]!
+			guard bytes.endIndex - titlePosition.endIndex >= type.shortestLength else { throw Message.Error.serialising }
 			let message = try type.init(with: bytes[titlePosition.endIndex...])
 			return (message, handler)
 		} else {

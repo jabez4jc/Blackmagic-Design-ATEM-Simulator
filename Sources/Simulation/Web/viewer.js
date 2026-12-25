@@ -96,14 +96,15 @@ function averageColour(source, box) {
 function views() {
 	const list = (picture.multiviews || []).map(mv => [`multiview${mv.id + 1}`, `Multiview ${mv.id + 1}`]);
 	list.push(["program", "Program"], ["preview", "Preview"]);
-	for (const aux of Object.keys(picture.aux).map(Number).sort((a, b) => a - b)) list.push([`aux${aux + 1}`, auxName(aux)]);
+	auxOutputs().forEach((output, i) => {
+		const names = picture.names[output];
+		list.push([`aux${i + 1}`, names && (names[0] || names[1]) || `Aux ${i + 1}`]);
+	});
 	return list;
 }
 
-function auxName(aux) {
-	const names = picture.names[8001 + aux];
-	return names && (names[0] || names[1]) || `Aux ${aux + 1}`;
-}
+/// The auxes' output sources in order: 8001 …, then a webcam (8200) or Thunderbolt (8300) output.
+const auxOutputs = () => Object.keys(picture.aux).map(Number).sort((a, b) => a - b);
 
 let shownViews = "";
 function updateViews() {
@@ -161,7 +162,7 @@ function frame() {
 	if (multiview) {
 		paint(multiview, screen, w, h);
 	} else {
-		const source = view === "program" ? 10010 : view === "preview" ? 10011 : 8000 + Number(view.slice(3));
+		const source = view === "program" ? 10010 : view === "preview" ? 10011 : auxOutputs()[Number(view.slice(3)) - 1];
 		paintProgram(screen, w, h, source);
 	}
 }
@@ -188,15 +189,18 @@ function borrow() {
 	return c;
 }
 
-/// Draws `content` cut by `mask` (what `mask` draws opaquely shows) onto `ctx`, keeping its transform, clip and opacity.
+/// Draws `content` as one picture, cut by `mask` if any (what `mask` draws opaquely shows), onto `ctx`, keeping its
+/// transform, clip and opacity.
 function layer(ctx, content, mask) {
 	const c = borrow(), l = c.getContext("2d");
 	l.setTransform(ctx.getTransform());
 	content(l);
-	l.save();
-	l.globalCompositeOperation = "destination-in";
-	mask(l);
-	l.restore();
+	if (mask) {
+		l.save();
+		l.globalCompositeOperation = "destination-in";
+		mask(l);
+		l.restore();
+	}
 	ctx.save();
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 	ctx.drawImage(c, 0, 0);
@@ -251,13 +255,13 @@ const RED = "#ff3b30", GREEN = "#34c759";
 
 // MARK: Painting
 
-function paint(multiview, ctx, w, h) {
+function paint(multiview, ctx, w, h, left = 0, top = 0, depth = 0) {
 	ctx.fillStyle = "#000";
-	ctx.fillRect(0, 0, w, h);
+	ctx.fillRect(left, top, w, h);
 	const overlays = picture.overlays[multiview.id] || {};
 	for (const { window, source, rect: [x, y, rw, rh] } of multiview.windows) {
-		const rect = { x: x * w, y: y * h, w: rw * w, h: rh * h };
-		withClip(ctx, rectPath(rect), "nonzero", c => draw(source, rect, c));
+		const rect = { x: left + x * w, y: top + y * h, w: rw * w, h: rh * h };
+		withClip(ctx, rectPath(rect), "nonzero", c => draw(source, rect, c, depth));
 		const overlay = overlays[window] || { label: true, border: true };
 		ctx.strokeStyle = "rgba(255, 255, 255, 0.6)"; ctx.lineWidth = 1;
 		ctx.stroke(rectPath(inset(rect, 0.5)));
@@ -267,23 +271,16 @@ function paint(multiview, ctx, w, h) {
 	}
 }
 
-/// Program (or another source) filling the picture; an aux carrying a multiview shows the whole multiview.
+/// Program (or another source) filling the picture.
 function paintProgram(ctx, w, h, source) {
-	if (source >= 8001 && source <= 8024) {
-		const routed = picture.aux[source - 8001];
-		const multiview = routed >= 9001 && routed <= 9004 && picture.multiviews.find(mv => mv.id === routed - 9001);
-		if (multiview) return paint(multiview, ctx, w, h);
-	}
 	ctx.fillStyle = "#000";
 	ctx.fillRect(0, 0, w, h);
 	draw(source, { x: 0, y: 0, w, h }, ctx);
 }
 
 function tally(source) {
-	const keyed = (picture.keys[0] || []).some(k => k.onAir && k.fill === source) || picture.downstreamKeys.some(k => k.amount > 0 && k.fill === source);
-	const onProgram = source === 10010 || source === picture.program[0] || (picture.transitions[0] && source === picture.preview[0]) || keyed;
-	if (onProgram) return RED;
-	return source === 10011 || source === picture.preview[0] ? GREEN : null;
+	if (source === 10010 || picture.onProgram.includes(source)) return RED;
+	return source === 10011 || picture.onPreview.includes(source) ? GREEN : null;
 }
 
 function sourceName(source) {
@@ -305,20 +302,29 @@ function label(text, rect, ctx) {
 
 // MARK: Feeds
 
-/// Draws what `source` carries. `depth` stops routing loops (an aux showing itself …).
+/// Draws what `source` carries. `depth` stops routing loops (an aux showing itself …), past an aux showing M/E 1 showing
+/// 2 showing 3 showing 4 showing an input. Partly transparent, a source is one picture: not each thing it's made of is.
 function draw(source, rect, ctx, depth = 0) {
-	if (depth >= 4) return;
+	if (depth >= 6) return;
+	if (ctx.globalAlpha < 1) return layer(ctx, l => draw(source, rect, l, depth));
 	if (source >= 10010 && source <= 10049 && source % 10 <= 1) {
 		const me = Math.floor((source - 10010) / 10);
 		return source % 10 === 0 ? drawProgram(me, rect, ctx, depth) : drawPreview(me, rect, ctx, depth);
 	}
-	if (source >= 7001 && source <= 7004) return drawProgram(source - 7001, rect, ctx, depth, true);
+	if (source >= 7001 && source <= 7004) return drawProgram(0, rect, ctx, depth, source - 7000);
 	if (source === 6000 || source === 6001) return drawSuperSource(source - 6000, rect, ctx, depth);
-	if (source >= 8001 && source <= 8024) {
-		const routed = picture.aux[source - 8001];
+	if (source >= 8001 && source < 9000) {
+		const routed = picture.aux[source];
 		if (routed !== undefined) draw(routed, rect, ctx, depth + 1);
 		return;
 	}
+	if (source >= 9001 && source <= 9004 && depth < 2) {
+		const multiview = picture.multiviews.find(mv => mv.id === source - 9001);
+		if (multiview) paint(multiview, ctx, rect.w, rect.h, rect.x, rect.y, depth + 1);
+		return;
+	}
+	if (((source >= 4010 && source <= 4160) || (source >= 5010 && source <= 5040)) && source % 10 === 0) return drawKeyMask(source, rect, ctx, depth);
+	if (source > 11000 && source < 11100) return draw(source - 11000, rect, ctx, depth + 1);
 	if (source === 0) { ctx.fillStyle = "#000"; return ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
 	if (source === 1000) return colourBars(rect, ctx);
 	if (source === 2001 || source === 2002) {
@@ -331,30 +337,48 @@ function draw(source, rect, ctx, depth = 0) {
 		const feed = inputFeed(source);
 		if (feed) return cover(feed, rect, ctx);
 	}
-	if ((source >= 1 && source <= 999) || (source >= 1301 && source <= 1399)) return testPicture(source, rect, ctx);
+	if ((source >= 1 && source <= 999) || (source >= 1301 && source <= 1399) || source === 3210) return testPicture(source, rect, ctx);
+	if (source === 3211) { ctx.fillStyle = "#fff"; return ctx.fillRect(rect.x, rect.y, rect.w, rect.h); } // the key of a computer's Thunderbolt picture, which has no transparency here
 	panel(sourceName(source), rect, ctx);
 }
 
 /// Program: the background, the upstream keys on air, what the transition puts over them, the downstream keys (first
-/// mix effect, not a clean feed), then fade to black. A preview transition runs on preview instead.
-function drawProgram(me, rect, ctx, depth, clean = false) {
+/// mix effect; a clean feed has only some), then fade to black. A preview transition runs on preview instead.
+function drawProgram(me, rect, ctx, depth, cleanFeed = 0) {
 	const program = picture.program[me];
 	if (program === undefined) return;
 	const t = picture.transitions[me];
 	const transition = t && !t.previewOnly ? t : null;
 	drawBackground(program, transition, me, rect, ctx, depth);
 	drawKeys(me, transition, rect, ctx, depth);
-	if (me === 0 && !clean) {
-		for (const key of picture.downstreamKeys) {
-			if (key.amount <= 0) continue;
-			withAlpha(ctx, key.amount, c => {
-				if (key.mask) c.clip(rectPath(area(key.mask, rect)));
-				drawKeyed(key.fill, key.cut, key.luma, rect, c, depth);
-			});
+	if (me === 0) {
+		for (const key of cleanFeed ? picture.downstreamKeys.slice(0, picture.cleanFeedKeys[cleanFeed - 1]) : picture.downstreamKeys) {
+			if (key.amount > 0) drawDownstreamKey(key, key.amount, rect, ctx, depth);
 		}
 	}
 	const black = picture.fadeToBlack[me];
 	if (black > 0) { ctx.fillStyle = `rgba(0, 0, 0, ${black})`; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
+}
+
+function drawDownstreamKey(key, amount, rect, ctx, depth) {
+	withAlpha(ctx, amount, c => {
+		if (key.mask) c.clip(rectPath(area(key.mask, rect)));
+		drawKeyed(key.fill, key.cut, key.luma, rect, c, depth);
+	});
+}
+
+/// A key's mask as a source: white where the key shows, on black. 4010, 4020 … by keyer through all the mix effects,
+/// 5010 … for downstream keys.
+function drawKeyMask(source, rect, ctx, depth) {
+	ctx.fillStyle = "#000";
+	ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+	const n = source % 1000 / 10 - 1;
+	const downstream = source >= 5000 && picture.downstreamKeys[n];
+	const upstream = source < 5000 && Object.keys(picture.keys).map(Number).sort((a, b) => a - b).flatMap(me => picture.keys[me])[n];
+	if (!downstream && !upstream) return;
+	const white = l => { l.fillStyle = "#fff"; l.fillRect(rect.x, rect.y, rect.w, rect.h); };
+	// The key on a layer of its own first: a mask must be drawn in one go.
+	layer(ctx, white, mask => layer(mask, l => downstream ? drawDownstreamKey(downstream, 1, rect, l, depth) : drawKey(upstream, rect, l, depth), white));
 }
 
 function drawBackground(program, transition, me, rect, ctx, depth) {
@@ -375,12 +399,13 @@ function drawKeys(me, transition, rect, ctx, depth) {
 	if (transition) drawTransitionOverlay(transition, rect, ctx, depth + 1);
 }
 
-/// Preview: its background with the keys on air after the next transition, or a preview transition running.
+/// Preview: its background with the keys on air after the next transition. In preview transition mode, what's on program
+/// and the transition running on it.
 function drawPreview(me, rect, ctx, depth) {
 	const preview = picture.preview[me];
 	if (preview === undefined) return;
 	const transition = picture.transitions[me], program = picture.program[me];
-	if (transition && transition.previewOnly && program !== undefined) {
+	if (picture.previewTransition.includes(me) && program !== undefined) {
 		drawBackground(program, transition, me, rect, ctx, depth);
 		return drawKeys(me, transition, rect, ctx, depth);
 	}
@@ -389,6 +414,7 @@ function drawPreview(me, rect, ctx, depth) {
 	(picture.keys[me] || []).forEach((key, keyer) => {
 		if (key.previewed || key.onAir !== ((next & (1 << keyer)) !== 0)) drawKey(key, rect, ctx, depth);
 	});
+	if (me === 0) for (const key of picture.downstreamKeys) if (key.onPreview) drawDownstreamKey(key, 1, rect, ctx, depth);
 	// While a chroma key samples its colour, preview shows its fill with the sample box on it.
 	for (const key of picture.keys[me] || []) {
 		if (!key.sample) continue;
@@ -440,9 +466,10 @@ function cropped(frame, crop) {
 
 /// A border's outer part outside `visible` and inner part inside it. Widths are fractions of `height`.
 function drawBorder(border, visible, height, ctx) {
-	const outer = border.outer * height, inner = border.inner * height;
-	const ring = rectPath(inset(visible, -outer));
-	ring.addPath(rectPath(inset(visible, Math.min(inner, visible.w / 2, visible.h / 2))));
+	const [sides, ends] = border.outer.map(width => width * height), inner = border.inner;
+	const ring = rectPath({ x: visible.x - sides, y: visible.y - ends, w: visible.w + 2 * sides, h: visible.h + 2 * ends });
+	const left = Math.min(inner.left * height, visible.w / 2), top = Math.min(inner.top * height, visible.h / 2);
+	ring.addPath(rectPath({ x: visible.x + left, y: visible.y + top, w: Math.max(0, visible.w - left - inner.right * height), h: Math.max(0, visible.h - top - inner.bottom * height) }));
 	ctx.fillStyle = hsb(border.hue, border.saturation, border.luma, border.opacity);
 	ctx.fill(ring, "evenodd");
 }
@@ -461,7 +488,7 @@ function drawSuperSource(id, rect, ctx, depth) {
 	for (const box of superSource.boxes) {
 		const frame = place(box.x, box.y, box.size, box.size, rect), visible = cropped(frame, box.crop);
 		withClip(ctx, rectPath(visible), "nonzero", c => draw(box.source, frame, c, depth + 1));
-		if (superSource.border) drawBorder(superSource.border, visible, rect.h, ctx);
+		if (box.border) drawBorder(box.border, visible, rect.h, ctx);
 	}
 	if (superSource.artInFront) drawKeyed(superSource.art, superSource.artCut, superSource.artKey, rect, ctx, depth);
 }
@@ -485,39 +512,36 @@ function testPicture(source, rect, ctx) {
 }
 
 function colourBars(rect, ctx) {
-	const bars = ["#fff", "#ffcc00", "#32ade6", GREEN, "#f0f", RED, "#007aff"];
+	const bars = ["#fff", "#ff0", "#0ff", "#0f0", "#f0f", "#f00", "#00f"];
 	const width = rect.w / bars.length;
 	ctx.fillStyle = "#000";
 	ctx.fillRect(rect.x, rect.y, rect.w, rect.h);  // 75% bars, which nothing behind shows through
 	withAlpha(ctx, 0.75, c => bars.forEach((colour, i) => { c.fillStyle = colour; c.fillRect(rect.x + i * width, rect.y, width + 1, rect.h); }));
 }
 
-/// A media player shows its clip's current frame, or its still, when they were uploaded here; otherwise a panel naming it.
+/// A media player shows the still or clip it's set to when that was uploaded here; otherwise a panel naming it.
 function mediaPlayer(player, key, rect, ctx) {
-	const playing = picture.mediaPlayerClips[player], slot = picture.mediaPlayerStills[player];
-	const frames = playing ? clipFrames(playing.clip) : [];
-	if (!key && playing && frames.length) {
-		ctx.fillStyle = "#000";
-		ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-		const frame = clipFrame(playing.clip, frames[Math.min(playing.frame, frames.length - 1)]);
-		if (frame) fit(frame, rect, ctx);
-	} else if (slot !== undefined && picture.stills[slot] !== undefined) {
-		if (!key) return drawStill(slot, rect, ctx, true);
-		// The key output: the still's transparency, white where it's opaque.
-		ctx.fillStyle = "#000";
-		ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-		layer(ctx, l => { l.fillStyle = "#fff"; l.fillRect(rect.x, rect.y, rect.w, rect.h); }, l => drawStill(slot, rect, l, false));
-	} else {
+	const shown = media(player);
+	if (!shown) {
+		const playing = picture.mediaPlayerClips[player], slot = picture.mediaPlayerStills[player];
 		const what = playing ? ` · clip ${playing.clip + 1}` : slot !== undefined ? ` · still ${slot + 1}` : "";
-		panel(`MP${player + 1}${key ? " key" : ""}${what}`, rect, ctx);
+		return panel(`MP${player + 1}${key ? " key" : ""}${what}`, rect, ctx);
 	}
+	ctx.fillStyle = "#000";
+	ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+	if (!shown.image) return;
+	if (!key) return fit(shown.image, rect, ctx);
+	// The key output: the picture's transparency, white where it's opaque.
+	layer(ctx, l => { l.fillStyle = "#fff"; l.fillRect(rect.x, rect.y, rect.w, rect.h); }, l => fit(shown.image, rect, l));
 }
 
-/// A still uploaded to the simulator, fitted into `rect`, on black or (for a key) over what's beneath.
-function drawStill(slot, rect, ctx, background) {
-	const image = still(slot);
-	if (background) { ctx.fillStyle = "#000"; ctx.fillRect(rect.x, rect.y, rect.w, rect.h); }
-	if (image) fit(image, rect, ctx);
+/// What was uploaded here for a media player to show: its clip's current frame or its still, as { image } (without one
+/// until it has loaded).
+function media(player) {
+	const playing = picture.mediaPlayerClips[player], slot = picture.mediaPlayerStills[player];
+	const frames = playing ? clipFrames(playing.clip) : [];
+	if (frames.length) return { image: clipFrame(playing.clip, frames[Math.min(playing.frame, frames.length - 1)]) };
+	return slot !== undefined && picture.stills[slot] !== undefined ? { image: still(slot) } : null;
 }
 
 /// The video or image file given to `input`, playing (muted and looping), once it can be drawn.
@@ -572,17 +596,24 @@ function panel(text, rect, ctx) {
 
 // MARK: Keys
 
-/// `fill` cut by `cut`: a media player's own still by its alpha when the key is pre-multiplied; anything else by its
-/// key source's level (pre-multiplied) or by clip and gain.
+/// `fill` cut by `cut`: what was uploaded to a media player by its own alpha when the key is pre-multiplied; anything
+/// else by its key source's level (pre-multiplied) or by clip and gain.
 function drawKeyed(fill, cut, key, rect, ctx, depth) {
-	const player = Math.floor((fill - 3010) / 10);
-	if (key.preMultiplied && !key.invert && fill >= 3010 && fill <= 3049 && fill % 10 === 0 && cut === fill + 1 &&
-	    picture.mediaPlayerStills[player] !== undefined && picture.stills[picture.mediaPlayerStills[player]] !== undefined &&
-	    picture.mediaPlayerClips[player] === undefined) {
-		return drawStill(picture.mediaPlayerStills[player], rect, ctx, false);
+	if (fill >= 3010 && fill <= 3049 && fill % 10 === 0 && cut === fill + 1) {
+		const own = media((fill - 3010) / 10);
+		if (own && key.preMultiplied && !key.invert) return own.image && fit(own.image, rect, ctx);
+		// Nothing uploaded: the panel naming the fill cuts itself, or its name and the key's would run into each other.
+		if (!own) cut = fill;
 	}
-	const matte = asImage(lumaMatte(raster(cut, depth + 1), key));
-	layer(ctx, l => draw(fill, rect, l, depth + 1), l => l.drawImage(matte, rect.x, rect.y, rect.w, rect.h));
+	const matte = lumaMatte(raster(cut, depth + 1), key);
+	if (key.preMultiplied) {
+		// The fill has been multiplied by the key already, so it isn't again; what's brighter than its key stops at it.
+		const m = matte.data, f = raster(fill, depth + 1).data;
+		for (let i = 0; i < m.length; i += 4) for (let c = 0; c < 3; c++) m[i + c] = m[i + 3] ? f[i + c] * 255 / m[i + 3] : 0;
+		return ctx.drawImage(asImage(matte), rect.x, rect.y, rect.w, rect.h);
+	}
+	const image = asImage(matte);
+	layer(ctx, l => draw(fill, rect, l, depth + 1), l => l.drawImage(image, rect.x, rect.y, rect.w, rect.h));
 }
 
 /// White, as opaque as the key source keys: its luma through clip and gain, or as it is for a pre-multiplied key.
@@ -889,6 +920,9 @@ function drawStinger(t, frame, elapsed, rect, ctx) {
 	const player = t.stinger.player, playing = picture.mediaPlayerClips[player];
 	const frames = playing ? clipFrames(playing.clip) : [];
 	if (playing && frames.length) {
+		// Pre-multiplied, the clip's own transparency cuts it; otherwise its key does, through clip and gain.
+		const fill = 3010 + player * 10;
+		if (!t.stingerKey.preMultiplied || t.stingerKey.invert) return drawKeyed(fill, fill + 1, t.stingerKey, rect, ctx, 1);
 		const at = playing.playing ? playing.frame : frame;
 		const image = clipFrame(playing.clip, frames[Math.min(Math.max(0, at), frames.length - 1)]);
 		if (image) ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h);

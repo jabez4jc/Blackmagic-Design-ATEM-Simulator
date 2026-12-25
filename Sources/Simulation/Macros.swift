@@ -4,8 +4,7 @@ import NIOCore
 import NIOPosix
 
 /// Macro recording and playback. A macro recorded here is the commands controllers sent while it recorded, with timed
-/// pauses and user waits; running it feeds those commands back in as if a controller had sent them. Macros that came
-/// with the model's recording have names but no steps, so running one only shows it running for a frame. A macro uploaded
+/// pauses and user waits; running it feeds those commands back in as if a controller had sent them. A macro uploaded
 /// as a file (by ATEM Software Control restoring a switcher's settings) is kept as it came, to download again, and runs the
 /// steps `MacroFormat` reads from it; a macro recorded here downloads as a file of the steps `MacroFormat` can write.
 /// Byte layouts follow Sofie atem-connection (`src/commands/Macro`). Only touched from the switcher's event loop.
@@ -17,7 +16,6 @@ final class Macros {
 
 	private let controllers: SwitcherConnections
 	private let state: SwitcherState
-	private let frame: TimeAmount
 	private let onChange: () -> Void
 	private var steps = [UInt16: [Step]]()
 	/// Uploaded macros, as they came.
@@ -34,9 +32,8 @@ final class Macros {
 	private let saved: URL?
 	private var loading = false
 
-	init(_ controllers: SwitcherConnections, state: SwitcherState, frameRate: Double, saved: URL? = nil, onChange: @escaping () -> Void) {
+	init(_ controllers: SwitcherConnections, state: SwitcherState, saved: URL? = nil, onChange: @escaping () -> Void) {
 		(self.controllers, self.state, self.onChange, self.saved) = (controllers, state, onChange, saved)
-		frame = .nanoseconds(Int64(1_000_000_000 / frameRate))
 		load()
 
 		controllers.observe { [self] title, data, _ in
@@ -169,8 +166,8 @@ final class Macros {
 		onChange()
 	}
 
-	/// An uploaded macro's bytes as they came, or a recorded macro's steps as a file. Empty for macros that came with the
-	/// model's recording.
+	/// An uploaded macro's bytes as they came, or a recorded macro's steps as a file. Empty for a macro
+	/// without either.
 	func file(_ index: UInt16) -> [UInt8] {
 		files[index] ?? steps[index].map { MacroFormat.encode($0, protocolVersion: state.protocolVersion).bytes } ?? []
 	}
@@ -195,9 +192,9 @@ final class Macros {
 
 	private var loops: Bool { state["MRPr"].map { $0.count > 1 && $0[1] != 0 } ?? false }
 
-	/// MRPr: running (bit 0) and waiting (bit 1), loop, macro (UInt16, 0xffff when none runs). Sent only when it changes.
+	/// MRPr: running (1) or waiting for the user (2, as BMDSwitcherAPI reads it: 3 is running), loop, macro (UInt16, 0xffff when none runs). Sent only when it changes.
 	private func playerStatus() {
-		let flags: UInt8 = player.map { $0.waiting ? 3 : 1 } ?? 0
+		let flags: UInt8 = player.map { $0.waiting ? 2 : 1 } ?? 0
 		let index = player?.index ?? 0xffff
 		let current = state["MRPr"]
 		guard current.map({ $0.count < 4 || $0[0] != flags || $0.integer(at: Slot(2, 2)) != index }) ?? true else { return }
@@ -220,7 +217,7 @@ final class Macros {
 	}
 
 	private func later(frames: Int) {
-		resume = MultiThreadedEventLoopGroup.currentEventLoop!.scheduleTask(in: frame * Int64(frames)) { [self] in advance() }
+		resume = MultiThreadedEventLoopGroup.currentEventLoop!.scheduleTask(in: state.frame * Int64(frames)) { [self] in advance() }
 	}
 
 	/// Runs steps until a pause or user wait, then finishes, or starts again a frame later if the player loops.

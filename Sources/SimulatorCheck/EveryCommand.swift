@@ -1,8 +1,8 @@
 @testable import Simulation
 
 /// Applies every settings command to every recorded message it can change, on every model, and returns what a real
-/// switcher would never send: a state message at a length no recording has for its title (the model's own recording,
-/// or any recording when the model's lacks the title). ATEM Software Control drops the connection on one.
+/// switcher would never send: a state message its recording lacks, or at a length it doesn't have for its title. ATEM
+/// Software Control drops the connection on one.
 /// Needs a debug build (`@testable`).
 func everySettingsCommandProblems() -> [String] {
 	// A field the command sends wider than its state keeps loses its high bytes (a dip source of 1000 became 59601).
@@ -29,7 +29,7 @@ func everySettingsCommandProblems() -> [String] {
 					data.write(value, at: Slot(pair.set, pair.size))
 				}
 				guard let message = state.apply(command, data) else { continue }
-				let recorded = lengths[command.state] ?? SwitcherState.recordedLengths[command.state].map { [$0] } ?? []
+				let recorded = lengths[command.state] ?? []
 				if !recorded.contains(message.count) {
 					problems.insert("\(model.name): \(command.title) → \(command.state) is \(message.count) bytes, recorded \(recorded.sorted())")
 				}

@@ -4,8 +4,8 @@ import Foundation
 /// replayed to every controller that connects.
 ///
 /// Recordings come from Sofie atem-connection's test fixtures (MIT, see Recordings/LICENSE-atem-connection.txt):
-/// one hex-encoded packet payload per line, ending with the init-complete (`InCm`) message. Inputs and outputs their owners
-/// had renamed have their factory names back (Scripts/restore-default-names.py).
+/// one hex-encoded packet payload per line, ending with the init-complete (`InCm`) message. What their owners had changed is
+/// back to a new switcher's (Scripts/restore-factory-state.py).
 public struct SwitcherModel: Identifiable, Hashable {
 	/// Product name the switcher reports (`_pin`), e.g. "ATEM Mini Pro".
 	public let name: String
@@ -18,6 +18,10 @@ public struct SwitcherModel: Identifiable, Hashable {
 	public let initialState: [[UInt8]]
 	/// Long names of the video sources (`InPr`), by source ID.
 	public let sourceNames: [UInt16: String]
+
+	/// "The one DVE channel available in the switcher" of the Production and Broadcast Studio 4K (their manual) serves all
+	/// their mix effects.
+	var hasOneDVE: Bool { name.hasSuffix("Studio 4K") }
 
 	public var id: String { name }
 	public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
@@ -135,14 +139,14 @@ public struct SwitcherModel: Identifiable, Hashable {
 		return found
 	}
 
-	/// The video resolution, from the recording's `VidM` video mode (atem-connection's `VideoMode` numbering). Defaults to 1080.
-	public var frameSize: (width: Int, height: Int) {
-		guard let vidM = Self.command("VidM", in: initialState) else { return (1920, 1080) }
-		switch initialState[vidM.packet][vidM.data.lowerBound] {
+	/// The size of a picture in a `VidM` video mode (atem-connection's `VideoMode` numbering, and from 28 on 720p60,
+	/// 1080i60, 2160p30 and 2160p60).
+	static func frameSize(videoMode: UInt8) -> (width: Int, height: Int) {
+		switch videoMode {
 		case 0, 2: return (640, 480)
 		case 1, 3: return (720, 576)
-		case 4, 5: return (1280, 720)
-		case 14...19: return (3840, 2160)
+		case 4, 5, 28: return (1280, 720)
+		case 14...19, 30, 31: return (3840, 2160)
 		case 20...25: return (7680, 4320)
 		default: return (1920, 1080)
 		}
@@ -154,18 +158,17 @@ public struct SwitcherModel: Identifiable, Hashable {
 		SwitcherState(recording: initialState, protocolVersion: protocolNumber).packets == initialState
 	}
 
-	/// Frames per second, from the recording's `VidM` video mode (atem-connection's `VideoMode` numbering). Defaults to 25.
-	var frameRate: Double {
-		guard let vidM = Self.command("VidM", in: initialState) else { return 25 }
-		switch initialState[vidM.packet][vidM.data.lowerBound] {
+	/// Frames per second in a `VidM` video mode, numbered as for `frameSize`.
+	static func frameRate(videoMode: UInt8) -> Double {
+		switch videoMode {
 		case 8, 14, 20: return 24000 / 1001
 		case 9, 15, 21: return 24
 		case 1, 3, 6, 10, 16, 22: return 25
 		case 0, 2, 7, 11, 17, 23: return 30000 / 1001
-		case 26: return 30
+		case 26, 29, 30: return 30
 		case 4, 12, 18, 24: return 50
 		case 5, 13, 19, 25: return 60000 / 1001
-		case 27: return 60
+		case 27, 28, 31: return 60
 		default: return 25
 		}
 	}

@@ -1,4 +1,5 @@
 import Atem
+import NIOCore
 
 /// A byte range in a message's data (the bytes after its title).
 struct Slot {
@@ -48,19 +49,18 @@ final class SwitcherState {
 
 	/// Titles whose index fields don't tell their recorded messages apart: these stay exactly as recorded.
 	private var ambiguous = Set<String>()
-	/// Every title in the recording.
-	private var titles = Set<String>()
-	/// The longest length each title has in any recording.
-	static let recordedLengths: [String: Int] = SwitcherModel.all.reduce(into: [:]) { lengths, model in
-		for command in SwitcherModel.commands(in: model.initialState) {
-			lengths[command.title] = max(lengths[command.title] ?? 0, command.data.count)
-		}
-	}
 
-	init(recording: [[UInt8]], protocolVersion: UInt32) {
-		(self.recording, self.protocolVersion) = (recording, protocolVersion)
+	/// Whether one DVE serves every mix effect, instead of one each.
+	let hasOneDVE: Bool
+
+	/// The size of a picture and how long it lasts, in the video standard the switcher is set to (VidM: video mode).
+	var frameSize: (width: Int, height: Int) { SwitcherModel.frameSize(videoMode: self["VidM"]?.first ?? 10) }
+	var frameRate: Double { SwitcherModel.frameRate(videoMode: self["VidM"]?.first ?? 10) }
+	var frame: TimeAmount { .nanoseconds(Int64(1_000_000_000 / frameRate)) }
+
+	init(recording: [[UInt8]], protocolVersion: UInt32, hasOneDVE: Bool = false) {
+		(self.recording, self.protocolVersion, self.hasOneDVE) = (recording, protocolVersion, hasOneDVE)
 		for command in SwitcherModel.commands(in: recording) {
-			titles.insert(command.title)
 			let data = Array(recording[command.packet][command.data])
 			guard let key = key(command.title, data) else { continue }
 			if let earlier = messages[key], earlier != data, !Self.laterWins.contains(command.title) { ambiguous.insert(command.title) }
@@ -89,10 +89,12 @@ final class SwitcherState {
 	static let handWrittenIndex: [String: [UInt32: [Slot]]] = [
 		"MMOP": [0: [Slot(0, 1)]], "ATMP": [0: [Slot(0, 1)]], "TMIP": [0: [Slot(0, 1), Slot(2, 2)]],
 		"LdPr": [0: []], "FMMT": [0: []], "TlMe": [0: [Slot(0, 1)]],
-		"AiVM": [0: []], "ClrM": [0: []], "DTOE": [0: []], "SSCs": [0: []], "SSDC": [0: []], "SLow": [0: []], "SPtM": [0: []],
+		"RMRD": [0: []], "SRSD": [0: []], "AiVM": [0: []], "ClrM": [0: []], "DTOE": [0: []], "SSCs": [0: []], "SSDC": [0: []], "SLow": [0: []], "SPtM": [0: []],
 		"FEna": [0: []], "SAth": [0: []], "SRES": [0: []], "auSE": [0: [Slot(2, 2)]], "auSS": [0: [Slot(2, 2)]],
 		"V3sl": [0: []], "SPZS": [0: []], "vsDp": [0: [Slot(0, 4)]], "vscp": [0: []],
 		"CCst": [0: []], "FIEP": [0: [Slot(0, 2)]], "FI2P": [0: [Slot(0, 2)]], "FMAI": [0: [Slot(0, 1), Slot(2, 2)]],
+		"KBfT": [0: [Slot(0, 1), Slot(1, 1), Slot(2, 1)]],
+		"FMTl": [0: []], "AMTl": [0: []], "FASG": [0: [Slot(0, 2), Slot(8, 8)]],
 		"FMAO": [0: [Slot(0, 1)]], "DHVm": [0: [Slot(0, 1)]], "MvVM": [0: [Slot(0, 1)]],
 		"RXMS": [0: [Slot(0, 2)]], "RXSS": [0: [Slot(0, 2)]], "RXCP": [0: [Slot(0, 2)]], "RXCC": [0: [Slot(0, 2)]],
 		"RXCS": [0: [Slot(0, 2), Slot(2, 2)]], "RILo": [0: [Slot(0, 4)]], "RIMs": [0: [Slot(0, 4)]], "RSDs": [0: []],
@@ -116,9 +118,8 @@ final class SwitcherState {
 		return Key(title: title, index: slots.map { data.integer(at: $0) })
 	}
 
-	subscript(title: String, index: UInt64...) -> [UInt8]? {
-		messages[Key(title: title, index: index)]
-	}
+	subscript(title: String, index: UInt64...) -> [UInt8]? { self[title, index] }
+	subscript(title: String, index: [UInt64]) -> [UInt8]? { messages[Key(title: title, index: index)] }
 
 	/// All stored messages with this title, ordered by index.
 	func all(_ title: String) -> [[UInt8]] {
@@ -135,7 +136,7 @@ final class SwitcherState {
 		} else {
 			data = [UInt8](repeating: 0, count: max(length, indexSlots(title).map(\.end).max() ?? 0))
 			for (slot, value) in zip(indexSlots(title), index) { data.write(value, at: slot) }
-			added.append(key)
+			if recorded[key] == nil { added.append(key) }
 			removed.remove(key)
 		}
 		change(&data)
@@ -151,14 +152,12 @@ final class SwitcherState {
 		removed.insert(key)
 	}
 
-	/// Applies a settings command to its state message and returns the new message, or nil if the command is too short.
+	/// Applies a settings command to its state message and returns the new message. Nil if the command is too short, or
+	/// for something the switcher doesn't have (a fifth keyer, a clip on a Mini …): like a switcher, that's ignored.
+	/// Blackmagic's software refuses to connect to a switcher with state its model can't have.
 	func apply(_ command: SettingCommand, _ data: [UInt8]) -> [UInt8]? {
 		let needed = ([command.mask].compactMap { $0 } + command.fields.map(\.set)).map(\.end).max() ?? 0
 		guard data.count >= needed, command.index.allSatisfy({ $0.set + $0.size <= data.count }) else { return nil }
-		// A message the recording lacks is only made at a length a real switcher sends it: ASC drops the connection on
-		// a short one. (Recordings aren't complete: the Mini Extremes' have SuperSource but no SSBd.)
-		let missingLength = titles.contains(command.state) ? nil : Self.recordedLengths[command.state]
-		guard titles.contains(command.state) || missingLength != nil else { return nil }
 		let mask = command.mask.map { data.integer(at: $0) } ?? .max
 		// The state's index, in its own order, from the command's index fields.
 		var index = [UInt64]()
@@ -166,8 +165,8 @@ final class SwitcherState {
 			guard let pair = command.index.first(where: { $0.state == slot.offset }) else { return nil }
 			index.append(data.integer(at: Slot(pair.set, pair.size)))
 		}
-		let length = missingLength ?? ((command.fields.map(\.state.end).max() ?? 0) + 3) / 4 * 4
-		return update(command.state, index: index, length: length) { message in
+		guard let stored = messages[Key(title: command.state, index: index)] else { return nil }
+		return update(command.state, index: index, length: stored.count) { message in
 			for field in command.fields where (field.bit.map { mask & $0 != 0 } ?? true) && field.state.end <= message.count {
 				if field.set.size == field.state.size {
 					message.replaceSubrange(field.state.offset ..< field.state.end, with: data[field.set.offset ..< field.set.end])
@@ -205,7 +204,9 @@ final class SwitcherState {
 			packets.append(rebuilt + packet[offset...])
 		}
 		let new = added.filter { !recorded.contains($0.title) }.map { Self.message($0.title, messages[$0]!) }
-		packets.insert(contentsOf: moved + new, at: max(0, packets.count - 1))
+		// Added ones first: a list that grew can name them (FMTl, the new sources of an input set to dual mono), and
+		// Blackmagic's software refuses to connect to a switcher that names a source it hasn't sent yet.
+		packets.insert(contentsOf: new + moved, at: max(0, packets.count - 1))
 		return packets
 	}
 
@@ -232,9 +233,6 @@ extension SettingCommand {
 		               fields: [Field(bit: 1, set: Slot(1, 1), state: Slot(0, 1))]),
 		SettingCommand("CMPP", state: "FMPP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
 		               fields: [Field(bit: 1, set: Slot(1, 1), state: Slot(0, 1))]),
-		// CVdM: video mode → VidM. Only the mode changes: pictures keep the recording's size and frame rate.
-		SettingCommand("CVdM", state: "VidM", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [],
-		               fields: [Field(bit: nil, set: Slot(0, 1), state: Slot(0, 1))]),
 		// CFIP (from protocol 2.30): mask, -, input (UInt16), configuration, input level → FAIP: input (UInt16) …,
 		// configuration at 10, input level at 12.
 		SettingCommand("CFIP", state: "FAIP", protocols: 0x0002_001e ..< 0xffff_ffff, mask: Slot(0, 1),
@@ -281,8 +279,7 @@ extension SettingCommand {
 		SettingCommand("InVs", state: "InVs", protocols: 0 ..< 0xffff_ffff, mask: nil, index: [Pair(set: 0, state: 0, size: 2)],
 		               fields: [Field(bit: nil, set: Slot(4, 4), state: Slot(4, 4))]),
 		// An upstream key's type and fill together. CKfT: mix effect, keyer, type, -, fill (UInt16) → KeBP (type at 2, fill
-		// at 6). Newer switchers also answer with KBfT, but no recording has it, and ASC drops the connection on one it
-		// doesn't expect, so it's never made up.
+		// at 6), and KBfT where the switcher has it (see `keySources`).
 		keyed("CKfT", "KeBP", mask: nil, [Field(bit: nil, set: Slot(2, 1), state: Slot(2, 1)), Field(bit: nil, set: Slot(4, 2), state: Slot(6, 2))]),
 		// CCcs: mask, -, -, -, periodic flush interval (UInt32) → CCst: the interval.
 		SettingCommand("CCcs", state: "CCst", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
@@ -291,10 +288,16 @@ extension SettingCommand {
 		// (Int32, dB × 100), pad on. From BMDSwitcherAPI's CBMDSwitcherFairlightAnalogAudioInput.
 		SettingCommand("CF2P", state: "FI2P", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 2, state: 0, size: 2)],
 		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(8, 1))]),
-		// Fairlight analog inputs. CFEP: mask, -, input (UInt16), input level, mic power → FIEP: input (UInt16), input
-		// level, mic power.
+		// Fairlight analog inputs. CFEP: mask, -, input (UInt16), mic power, input level → FIEP: input (UInt16), the mic
+		// powers it can have, mic power; and FAIP: input (UInt16) …, input level at 12.
 		SettingCommand("CFEP", state: "FIEP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 2, state: 0, size: 2)],
-		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(2, 1)), Field(bit: 2, set: Slot(5, 1), state: Slot(3, 1))]),
+		               fields: [Field(bit: 1, set: Slot(4, 1), state: Slot(3, 1))]),
+		SettingCommand("CFEP", state: "FAIP", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [Pair(set: 2, state: 0, size: 2)],
+		               fields: [Field(bit: 2, set: Slot(5, 1), state: Slot(12, 1))]),
+		// Classic audio's program out following fade to black, a flag the generator leaves out: CAMM: mask, … flag at 6 →
+		// AMMO: gain, balance (UInt16), the flag.
+		SettingCommand("CAMM", state: "AMMO", protocols: 0 ..< 0xffff_ffff, mask: Slot(0, 1), index: [],
+		               fields: [Field(bit: 4, set: Slot(6, 1), state: Slot(4, 1))]),
 		// Fairlight aux outputs. CFAI: mask, aux, input (UInt16), gain (Int32), mute, two settings, a UInt16 → FMAI: aux, -,
 		// input, then the same fields at the same places. CFAO: mask, aux, -, -, then FMAO's gain (Int32), mute, two
 		// settings and dim level (UInt16), at the same places (FMAO: aux …).
@@ -352,7 +355,7 @@ func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, 
 	let commands = (SettingCommand.generated + SettingCommand.handWritten).filter { $0.protocols.contains(state.protocolVersion) }
 	for (title, group) in Dictionary(grouping: commands, by: \.title) {
 		controllers.when(title: title) { data, _ in
-			let data = Array(data)
+			guard let data = state.withoutBusyDVE(title, Array(data)) else { return }
 			for command in group {
 				guard var message = state.apply(command, data) else { continue }
 				// TrSS: mix effect, style, selection, next style, next selection. Out of a transition, the next transition's
@@ -364,7 +367,17 @@ func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, 
 				if command.title == "CInL", data[0] & 3 != 0, message.count > 26 {
 					message = state.update("InPr", index: [message.integer(at: Slot(0, 2))], length: message.count) { $0[26] = 0 }
 				}
+				// RCPS: player, playing, loop, at beginning, clip frame (UInt16). Cueing to the beginning sets the frame to 0,
+				// and only frame 0 is the beginning.
+				if command.title == "SCPS", data[0] & 12 != 0, message.count >= 6 {
+					message = state.update("RCPS", index: [UInt64(message[0])], length: message.count) {
+						if data[0] & 4 != 0 && data[4] != 0 { $0.write(0, at: Slot(4, 2)) }
+						$0[3] = $0.integer(at: Slot(4, 2)) == 0 ? 1 : 0
+					}
+				}
+				if command.state == "KeBP" { message = keySources(controllers, state: state, after: title, message) }
 				controllers.send(title: command.state, data: message)
+				if command.title == "CFIP" { updateAudioSources(controllers, state: state, input: message.integer(at: Slot(0, 2))) }
 			}
 			onChange()
 		}
@@ -388,6 +401,21 @@ func simulateSettings(_ controllers: SwitcherConnections, state: SwitcherState, 
 		controllers.send(title: "auSS", data: message)
 		onChange()
 	}
+}
+
+/// Newer switchers' keys remember their sources for each key type, in KBfT: mix effect, keyer, key type, -, fill (UInt16)
+/// and, for luma keys, cut (UInt16). Changing a key's type (CKTp) brings that type's sources back into KeBP (type at 2,
+/// fill at 6, cut at 8); changing a source changes it for the key's type. Only messages the switcher has are changed:
+/// ATEM Software Control disconnects on made-up ones. Returns the key's KeBP.
+private func keySources(_ controllers: SwitcherConnections, state: SwitcherState, after command: String, _ key: [UInt8]) -> [UInt8] {
+	let index = key[0 ..< 3].map { UInt64($0) }, isLuma = key[2] == 0
+	guard let remembered = state["KBfT", index], remembered.count >= 8 else { return key }
+	if command == "CKTp" {
+		return state.update("KeBP", index: Array(index[0 ..< 2]), length: key.count) { $0.replaceSubrange(6 ..< (isLuma ? 10 : 8), with: remembered[4 ..< (isLuma ? 8 : 6)]) }
+	}
+	let sources = state.update("KBfT", index: index, length: 8) { $0.replaceSubrange(4 ..< (isLuma ? 8 : 6), with: key[6 ..< (isLuma ? 10 : 8)]) }
+	if sources != remembered { controllers.send(title: "KBfT", data: sources) }
+	return key
 }
 
 extension Array where Element == UInt8 {
