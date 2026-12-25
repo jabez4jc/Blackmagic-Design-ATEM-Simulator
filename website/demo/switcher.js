@@ -27,7 +27,21 @@
 	new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }).observe(document.documentElement);
 	window.addEventListener("resize", () => { dirty = true; });
 
+	/// A border around a key or SuperSource box, its width a fraction of the picture's height.
+	function border(width) {
+		return { outer: [width, width], inner: { top: 0, bottom: 0, left: 0, right: 0 }, hue: 0, saturation: 0, luma: 1, opacity: 1 };
+	}
+
+	/// Red and green tally: what's on program (preview too during a transition, and the key) and preview, inside SuperSource too.
+	function tally() {
+		const inside = source => source === 6000 && state.superSources[0] ? [source, state.superSources[0].art, ...state.superSources[0].boxes.map(box => box.source)] : [source];
+		const key = state.keys[0][0], keyed = key.onAir ? [key.fill] : [];
+		state.onProgram = [state.program[0], ...(state.transitions[0] ? [state.preview[0]] : []), ...keyed].flatMap(inside);
+		state.onPreview = inside(state.preview[0]);
+	}
+
 	function changed() {
+		tally();
 		dirty = true;
 		window.dispatchEvent(new Event("switcher"));
 	}
@@ -88,10 +102,10 @@
 			for (const windows of Object.values(state.overlays)) for (const overlay of Object.values(windows)) overlay.border = true;
 			state.colours[0] = [212, 0.7, 0.3]; state.colours[1] = [0, 0, 0.92];
 			state.keys[0][0] = { type: 3, fill: 4, cut: 0, onAir: false, previewed: false, luma: {}, x: 8.6, y: 4.6, width: 0.36, height: 0.36,
-			                     border: { outer: 0.008, inner: 0, hue: 0, saturation: 0, luma: 1, opacity: 1 } };
+			                     border: border(0.008) };
 			if (state.superSources[0]) {
-				state.superSources[0] = { art: 2001, artCut: 0, artInFront: false, artKey: {}, border: { outer: 0.006, inner: 0, hue: 0, saturation: 0, luma: 1, opacity: 1 },
-				                          boxes: [{ source: 1, x: -7.6, y: 0, size: 0.44 }, { source: 3, x: 7.6, y: 0, size: 0.44 }] };
+				state.superSources[0] = { art: 2001, artCut: 0, artInFront: false, artKey: {},
+				                          boxes: [{ source: 1, x: -7.6, y: 0, size: 0.44, border: border(0.006) }, { source: 3, x: 7.6, y: 0, size: 0.44, border: border(0.006) }] };
 			}
 			// The ATEM Mini has no multiview: show its program.
 			location.replace(state.multiviews.length ? "#multiview1" : "#program");
